@@ -1,6 +1,6 @@
 # 余烬 · 城南电台
 
-这是使用 Godot 4.7.2 制作的横屏单机安卓 Demo。用编辑器导入同目录的 project.godot，运行主场景 campaign.tscn。安卓调试包面向 Android 7.0 及以上的 ARM64 设备。
+当前版本为 0.4.0。这是使用 Godot 4.7.2 制作的横屏单机安卓 Demo。用编辑器导入同目录的 project.godot，运行主场景 campaign.tscn。安卓调试包面向 Android 7.0 及以上的 ARM64 设备。
 
 ## 游玩
 
@@ -13,6 +13,12 @@
 受伤或感染严重后会倒地。同行者赶到身边时可用交互施救。每班的首次救援使用同行人的随身急救包，再次救援消耗药品。倒地时间耗尽后永久失联，剩余幸存者继续值守。全员失联时进入失败结局。
 
 搜刮、交班等关键操作会保存，街区内每十二秒及切至后台也会保存。标题的「继续上次值守」恢复本机进度。重新开始周目会要求确认。
+
+## 0.4.0 电台界面
+
+标题使用油站实景，行囊、名册、据点、事件与结局使用同一套电台刻度与列表按钮。探索时保留本班目标和方位。受击、出手、近敌警觉与危急伤情会显示生命、感染和装备。靠近物品后，右下按钮给出搜寻、接听或开关门等动作；搜寻条跟随容器的实际进度。背包左侧可以对照五种资源的随身与据点库存。
+
+安卓返回键和桌面 Esc 从物品详情返回背包，再返回行囊。街区按 Tab 打开行囊。系统切至后台会暂停并保存。当前真机验收项目与工程入口见[移动端交接](../docs/移动端交接.md)。
 
 ## 资产迭代
 
@@ -38,6 +44,7 @@ python art/blender/build_district_mcp.py --blender "C:\Program Files\Blender Fou
 
 ```powershell
 godot --headless --path mobile --import
+godot --headless --path mobile --fixed-fps 60 --script res://tests/field_interface.gd
 godot --headless --path mobile --fixed-fps 60 --script res://tests/campaign_features.gd
 godot --headless --path mobile --fixed-fps 60 --script res://tests/campaign_run.gd
 godot --headless --path mobile --fixed-fps 60 --script res://tests/campaign_run.gd -- --standard

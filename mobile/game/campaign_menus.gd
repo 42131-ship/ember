@@ -6,9 +6,10 @@ const District = preload("res://game/district.gd")
 static func draw(game, page: String) -> void:
 	var ui = game.ui
 	var s: State = game.state
+	ui.watch_number = s.watch+1
 	match page:
 		"title":
-			ui.menu("余 烬", "城南电台\n最后一班车队还在等一个呼号。", true)
+			ui.menu("余  烬", "最后一班车队还在等一个呼号。", true)
 			if game.has_save:
 				ui.option("continue","继续上次值守" if s.ending.is_empty() else "查看值守结局")
 			ui.option("new","标准值守　·　约 30–45 分钟")
@@ -25,7 +26,7 @@ static func draw(game, page: String) -> void:
 			ui.paragraph("标准模式每班十二分钟。带回值守记录，并完成两项街区巡查，夜间即可联络车队。稍晚抵达仍可完成较早的巡查。快速模式每班九十秒，巡查选做。")
 			ui.option("back","返回")
 		"pause":
-			ui.menu("行囊", "%s · %s　　生命 %d　感染 %d%%" % [s.NAMES[s.leader],s.ROLES[s.leader],s.hp,s.infection])
+			ui.menu("值班行囊", "%s · %s　　生命 %d　感染 %d%%" % [s.NAMES[s.leader],s.ROLES[s.leader],s.hp,s.infection])
 			ui.option("field","返回街区")
 			ui.option("journal","值守记录与方位")
 			ui.option("pack","背包与装备")
@@ -34,12 +35,15 @@ static func draw(game, page: String) -> void:
 			ui.option("title_save","保存并回到标题")
 		"journal":
 			ui.menu("值守记录", "第 %d 班　%s" % [s.watch+1,s.CHAPTERS[s.watch]])
+			ui.section("本班记录")
 			for k in s.RECORDS[s.watch].size():
 				var found := s.papers.has("%d:%d" % [s.watch,k])
 				ui.paragraph("%s　%s　%s" % ["✓" if found else "○",s.RECORDS[s.watch][k],s.NOTES[s.watch][k]])
+			ui.section("街区方位")
 			for i in District.CENTERS.size():
 				var location: Vector3 = District.CENTERS[i]
 				ui.paragraph("%s　%s" % [District.NAMES[i],game.bearing(location)])
+			ui.section("巡查呼叫")
 			ui.paragraph(game.dispatch_summary())
 			var calls := ["护送居民回油站","用一个零件修中继","回收燃料"]
 			for i in 3:
@@ -47,12 +51,13 @@ static func draw(game, page: String) -> void:
 				ui.paragraph("%s　%s天线　·　%s"%[calls[i],District.NAMES[game.dispatch_site(i)],result])
 			ui.option("pause","返回行囊")
 		"pack":
-			ui.menu("背包与装备","随身：" + resource_line(s.bag) + "\n据点：" + resource_line(s.stock))
-			ui.paragraph("武器")
+			ui.menu("背包与装备",s.NAMES[s.leader]+"　·　"+s.ROLES[s.leader])
+			ui.manifest(s.CATEGORIES,s.bag,s.stock)
+			ui.section("随身武器")
 			for arm in s.arms:
 				ui.option("equip/%d"%arm,("已装备　" if s.weapon==int(arm) else "装备　")+str(s.WEAPONS[int(arm)]),s.weapon==int(arm))
 			if not s.items.is_empty():
-				ui.paragraph("随身物品可以使用，也可以抛出制造声响。")
+				ui.section("携带物品")
 				var unique := {}
 				for index in s.items.size():
 					var id := int(s.items[index])
@@ -63,7 +68,7 @@ static func draw(game, page: String) -> void:
 			ui.option("pause","返回行囊")
 		"item":
 			var item := int(s.items[game.item_slot])
-			ui.menu(str(s.TOOLS[item]), "选一种用法。")
+			ui.menu(str(s.TOOLS[item]), "随身数量　× %d"%s.items.count(item))
 			ui.option("use",str(s.TOOL_HINT[item]))
 			ui.option("throw","抛出，吸引前方感染者")
 			ui.option("pack","放回背包")
@@ -77,7 +82,7 @@ static func draw(game, page: String) -> void:
 					ui.option("lead/%d"%i,"交给%s带队" % s.NAMES[i])
 					if i != game.buddy_index():
 						ui.option("buddy/%d"%i,"让%s同行" % s.NAMES[i])
-			ui.option("pause","返回行囊")
+			ui.option(game.roster_origin,"返回油站" if game.roster_origin=="base" else "返回行囊")
 		"base":
 			ui.menu("城南油站","门窗加固 %d/3　·　医务位%s\n仓库：%s" % [s.boards,"已启用" if s.medbay else "待修复",resource_line(s.stock)])
 			ui.option("field","离开电台")

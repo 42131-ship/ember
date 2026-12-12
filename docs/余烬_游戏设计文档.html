@@ -73,16 +73,17 @@
 <header class="hero">
   <h1>余 烬</h1>
   <div class="en">E M B E R</div>
-  <div class="tag">末世生存 TPS · 单人/小队 AI + 幸存者社区 + 永久死亡 · 一款用 Tripo3D 产能填补内容密度的开放探索生存游戏</div>
+  <div class="tag">城南电台 · Godot 4.7.2 横屏安卓试玩版 · 三班值守与幸存者永久失联</div>
   <div class="pills">
     <span class="pill"><b>战斗骨架</b> 战争黎明</span>
     <span class="pill"><b>压迫感</b> 生化危机</span>
     <span class="pill"><b>后果循环</b> 腐烂国度</span>
-    <span class="pill"><b>产能杠杆</b> Tripo3D</span>
+    <span class="pill"><b>资产管线</b> Blender MCP</span>
   </div>
 </header>
 
 <nav class="toc"><div class="wrap">
+  <a href="#mobile-current">安卓当前版</a>
   <a href="#s1">01 核心概念</a>
   <a href="#s2">02 核心玩法</a>
   <a href="#s3">03 游戏性支柱</a>
@@ -116,9 +117,19 @@
 
 <div class="wrap">
 
+<section id="mobile-current">
+<h2>城南电台 · 安卓 0.4.0 实施方案</h2>
+<p class="lead">当前迭代以 Godot 4.7.2、Blender 5.2.2 与 TapTap 安卓横屏为准。下方原始章节保留概念设定及六张原稿，其中 PC 首发、UE5、Tripo 和长期商业化内容属于历史规划。</p>
+<div class="grid g2"><div class="card"><h3>本期可玩范围</h3><p>五人幸存者名册、六处建筑、三班记录、巡查、交班夜访及成败结局。标准路线约半小时，快速路线压缩昼夜。</p></div>
+<div class="card"><h3>触屏与画面</h3><p>探索保留目标与方位，靠近物件出现动词，搜寻显示进度。受伤和战斗时浮现武器、生命、感染与携带弹药。背包并排展示随身和据点库存。</p></div></div>
+<img loading="lazy" src="试玩界面.jpg" alt="当前移动版标题、探索、搜寻、战斗、库存与记录页" style="width:100%;height:auto">
+<p>下一步在安卓真机核对异形屏、触控、后台恢复和持续运行表现，再验证 TapTap 工作室。<a href="移动端交接.md">版本交接与测试范围</a> · <a href="../mobile/README.md">工程运行与导出</a></p>
+</section>
+
 <!-- 01 -->
 <section id="s1">
   <h2><span class="num">01</span> 核心概念</h2>
+  <p class="note"><b>安卓 0.4.0</b>　平台为 TapTap 安卓横屏，Godot 4.7.2 项目从 mobile/project.godot 启动。</p>
   <p class="lead">一句话命题，以及这款游戏为什么存在。</p>
   <div class="big-quote">"你不是英雄，你是一群人的最后指望。每一次出门都可能回不来，但不出门，所有人都会饿死。"</div>
   <div class="grid g2">
@@ -339,6 +350,7 @@
 <!-- 10 -->
 <section id="s10">
   <h2><span class="num">10</span> 资产管线与 Tripo3D 分工</h2>
+  <p class="note"><b>安卓 0.4.0</b>　现有模型以 Blender MCP 生成，源文件和导出的 GLB 随仓库保存。</p>
   <p class="lead">Tripo 给产能，不给灵魂。四层分工，越往下越依赖它。</p>
   <table>
     <tr><th>层级</th><th>内容</th><th>Tripo 角色</th><th>人工角色</th></tr>
@@ -411,6 +423,7 @@
 <!-- 14 -->
 <section id="s14">
   <h2><span class="num">14</span> 最小垂直切片（首个验证目标）</h2>
+  <p class="note"><b>安卓 0.4.0</b>　当前可玩切片为城南电台三班值守，含标准与快速节奏。</p>
   <p class="lead">别一上来做完整开放世界。第一版只验证三件事。</p>
   <div class="grid g3">
     <div class="card"><h3>① 一张小地图</h3><p>4–6 个 POI + 1 个可升级基地。Tripo 生成 30–50 废土道具 + 3 种丧尸 + 5 幸存者外貌，人工精修到能跑。</p></div>
@@ -424,6 +437,7 @@
 <!-- 15 -->
 <section id="s15">
   <h2><span class="num">15</span> 引擎选型与 Tripo 接入链路</h2>
+  <p class="note"><b>安卓 0.4.0</b>　本版本已选定 Godot 4.7.2。下列引擎比较及接入流程保留作历史记录。</p>
   <p class="lead">这套需求画像（重手感 TPS + 半开放流式 + 重光影压迫）几乎为 UE5 量身定做。</p>
   <div class="grid g2">
     <div class="card">
@@ -1057,6 +1071,7 @@
 
 <section id="s24">
   <h2>24 UI 与 HUD 设计</h2>
+  <p class="note"><b>安卓 0.4.0</b>　当前实现参照《生化危机4 重制版》的近物提示与《最后的生还者2》的探索信息收敛。菜单采用电台刻度、值守记录与资源清单。</p>
   <p class="lead">UI/HUD 是玩家睁眼第一秒看到的东西，它直接决定"这游戏看起来像不像末世"。本章总原则只有一句：<b>HUD 是主角身上真实存在的物件，不是贴在屏幕上的图层。</b>所有信息都要有一个"为什么它会出现在这里"的世界内解释，宁可少、宁可藏，也不堆砌。信息设计的三条底线——<b>不打断沉浸、不替玩家做判断、不用亮色污染压迫感</b>。</p>
 
   <h3>24.1 设计语言：脏、旧、克制</h3>
@@ -1132,6 +1147,7 @@
 <!-- 25 -->
 <section id="s25">
   <h2>25 视觉概念与 UI 设计稿</h2>
+  <p class="note"><b>安卓 0.4.0</b>　下列概念图保留作美术参照。当前引擎截图见本页顶部的安卓方案。</p>
   <p class="lead">本章把前面 24 章的文字设计落到可视画面上。六张图共用一条风格锚点：<b>末世写实、暗冷灰蓝调、UI 只用余烬橙/冷白/暗金三色</b>——凡出现页游式纯红纯绿、技能栏、战力数字，即为不合格稿，直接打回。</p>
 
   <h3>25.1 世界概念图：半开放枢纽鸟瞰</h3>
@@ -1222,6 +1238,7 @@
 <!-- 27 -->
 <section id="s27">
   <h2>27 垂直切片 Demo 设计（单人 AI 可执行 · ≥30 分钟 · 覆盖面 ≥ 完整版一半）</h2>
+  <p class="note"><b>安卓 0.4.0</b>　本版六处建筑、三班值守和两类结局已进入安卓包。平台测试情况见移动端交接。</p>
   <p class="lead">这是第 25 章"落地难"的答案：不追求全量 25 章，而是砍出一个<b>单人 + AI、半年可做完、单次游玩 30 分钟以上、系统覆盖面达到完整版一半以上</b>的可玩切片。判据不是画面，而是"玩完 30 分钟愿不愿意立刻再来一次"。</p>
 
   <h3>27.1 切片范围：做哪些、砍哪些</h3>
@@ -1354,6 +1371,7 @@
 
 <section id="ch30">
   <h2><span class="num">30</span>发布路线：Demo 范围、双端取舍与窗口</h2>
+  <p class="note"><b>安卓 0.4.0</b>　当前交付 GitHub 安卓调试包。真机持续运行评估、正式签名与 TapTap 工作室验证为后续发行工作。</p>
   <p class="lead">一句话结论：<b>只做一个 Demo 包，TapTap 手游端与 Steam PC 端同一份内容</b>；Demo 用 TapTap 免费测试收反馈、用 Steam 新品节收心愿单，完整版按 PC 优先推进，手游版错峰跟进。</p>
 
   <h3>30.1 为什么不做两个 Demo</h3>
@@ -1515,7 +1533,7 @@
 </div>
 
 <footer>
-  《余烬》EMBER · 游戏设计文档 v0.7 — 战争黎明 × 生化危机 × 腐烂国度 × Tripo3D<br>
+  《余烬》EMBER · 安卓实施版 0.4.0 · 概念设计稿 v0.7<br>
   本文档为概念立项参考，具体数值与系统需在垂直切片验证后迭代。
 </footer>
 </body>

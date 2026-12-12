@@ -2,13 +2,26 @@ extends CanvasLayer
 
 signal choice(id: String)
 const Touch = preload("res://game/touch_controls.gd")
+const PAPER := Color("#e6e0d1")
+const BRASS := Color("#dcb778")
+const ASH := Color("#bcbab1")
+const INK := Color("#151816")
+const ALERT := Color("#f29d86")
+
+var safe := Control.new()
 var hud := Control.new()
 var overlay := Control.new()
 var touch := Touch.new()
 var objective: Label
+var band: Label
 var stats: Label
+var vitals := VBoxContainer.new()
+var life: ProgressBar
 var message: Label
 var hint: Label
+var prompt := VBoxContainer.new()
+var progress: ProgressBar
+var header: VBoxContainer
 var body: VBoxContainer
 var first_button: Button
 var crosshair: Label
@@ -20,79 +33,181 @@ var pressed_button: Button
 var press_at := Vector2.ZERO
 var scroll_at := 0
 var dragged := false
+var watch_number := 1
+var serif := SystemFont.new()
 
 func _ready() -> void:
 	touch_mode = OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
-	add_child(hud)
+	serif.font_names = PackedStringArray(["Noto Serif CJK SC","Source Han Serif SC","SimSun","Noto Serif CJK TC","serif"])
+	serif.font_weight = 700
+	add_child(safe)
+	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	get_viewport().size_changed.connect(fit_safe_area)
+	fit_safe_area()
+	safe.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var panel := PanelContainer.new()
-	panel.position = Vector2(22,18)
-	panel.add_theme_stylebox_override("panel",skin(Color("#162422de"),3))
-	hud.add_child(panel)
-	var stack := VBoxContainer.new()
-	panel.add_child(stack)
-	objective = caption("",18,Color("#f7deaa"))
-	stats = caption("",15,Color("#c4d6cc"))
-	stack.add_child(objective)
-	stack.add_child(stats)
+	var briefing := VBoxContainer.new()
+	hud.add_child(briefing)
+	briefing.position = Vector2(30,22)
+	briefing.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	briefing.custom_minimum_size.x = 448
+	briefing.add_theme_constant_override("separation",2)
+	band = caption("",16,BRASS)
+	briefing.add_child(band)
+	objective = caption("",20)
+	objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	briefing.add_child(objective)
+
 	inventory_button = Button.new()
-	inventory_button.text = "行囊  ≡"
+	decorate_button(inventory_button)
+	inventory_button.text = "行囊"
 	inventory_button.pressed.connect(func(): choice.emit("pause"))
 	hud.add_child(inventory_button)
 	inventory_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	inventory_button.offset_left = -126
-	inventory_button.offset_right = -20
+	inventory_button.offset_left = -132
+	inventory_button.offset_right = -24
 	inventory_button.offset_top = 18
-	inventory_button.offset_bottom = 63
-	crosshair = caption("·",22)
+	inventory_button.offset_bottom = 68
+	crosshair = caption("·",24)
 	hud.add_child(crosshair)
 	crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	crosshair.position -= Vector2(3,12)
-	hint = centered_line(hud,-112,18)
-	message = centered_line(hud,-80,16)
+	crosshair.offset_left = -12
+	crosshair.offset_right = 12
+	crosshair.offset_top = -20
+	crosshair.offset_bottom = 20
+	crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	hud.add_child(vitals)
+	vitals.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	vitals.offset_left = -272
+	vitals.offset_right = -28
+	vitals.add_theme_constant_override("separation",3)
+	stats = caption("",17)
+	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	vitals.add_child(stats)
+	life = meter(BRASS,5)
+	vitals.add_child(life)
+	hud.add_child(prompt)
+	prompt.anchor_left = .26
+	prompt.anchor_right = .74
+	prompt.anchor_top = 1
+	prompt.anchor_bottom = 1
+	prompt.offset_top = -119
+	prompt.offset_bottom = -69
+	prompt.alignment = BoxContainer.ALIGNMENT_CENTER
+	hint = caption("",19)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	prompt.add_child(hint)
+	var center := CenterContainer.new()
+	prompt.add_child(center)
+	progress = meter(BRASS,5)
+	progress.custom_minimum_size.x = 155
+	progress.max_value = 1
+	center.add_child(progress)
+	message = caption("",16)
+	hud.add_child(message)
+	message.anchor_left = .18
+	message.anchor_right = .8
+	message.anchor_top = 1
+	message.anchor_bottom = 1
+	message.offset_top = -60
+	message.offset_bottom = -16
+	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hud.add_child(touch)
-	add_child(overlay)
+	safe.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.hide()
 
-func skin(color: Color, border: int) -> StyleBoxFlat:
+func fit_safe_area() -> void:
+	if not OS.has_feature("android"):
+		return
+	var rect := DisplayServer.get_display_safe_area()
+	if not rect.has_area():
+		return
+	var screen_to_canvas := get_viewport().get_screen_transform().affine_inverse()
+	var area := (screen_to_canvas * Rect2(rect)).intersection(get_viewport().get_visible_rect())
+	if area.has_area():
+		safe.offset_left = area.position.x
+		safe.offset_top = area.position.y
+		safe.offset_right = area.end.x - get_viewport().get_visible_rect().end.x
+		safe.offset_bottom = area.end.y - get_viewport().get_visible_rect().end.y
+
+func skin(color: Color, border := 0, edge := BRASS) -> StyleBoxFlat:
 	var result := StyleBoxFlat.new()
 	result.bg_color = color
-	result.border_color = Color("#cfa667")
+	result.border_color = edge
 	result.border_width_left = border
-	result.content_margin_left = 16
-	result.content_margin_right = 16
-	result.content_margin_top = 9
-	result.content_margin_bottom = 9
+	result.content_margin_left = 14
+	result.content_margin_right = 14
+	result.content_margin_top = 4
+	result.content_margin_bottom = 4
 	return result
 
-func centered_line(parent: Control, offset_y: int, size_px: int) -> Label:
-	var label := caption("",size_px)
-	parent.add_child(label)
-	label.anchor_left = .16
-	label.anchor_right = .84
-	label.anchor_top = 1.0
-	label.anchor_bottom = 1.0
-	label.offset_top = offset_y
-	label.offset_bottom = offset_y + 38
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	return label
+func meter(color: Color, height: int) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.show_percentage = false
+	bar.custom_minimum_size.y = height
+	for key in ["background","fill"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = color if key=="fill" else Color("#1a1b19d9")
+		bar.add_theme_stylebox_override(key,style)
+	return bar
 
-func caption(value: String, size_px: int, color := Color("#eee9d9")) -> Label:
+func caption(value: String, size_px: int, color := PAPER) -> Label:
 	var label := Label.new()
 	label.text = value
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override("font_size",size_px)
 	label.add_theme_color_override("font_color",color)
-	label.add_theme_color_override("font_outline_color",Color("#142324"))
-	label.add_theme_constant_override("outline_size",4)
+	label.add_theme_color_override("font_shadow_color",Color("#10120ff0"))
+	label.add_theme_constant_override("shadow_offset_y",1)
+	label.add_theme_constant_override("shadow_outline_size",3)
 	return label
+
+func decorate_button(button: Button) -> void:
+	button.custom_minimum_size.y = 50
+	button.add_theme_font_size_override("font_size",19)
+	button.add_theme_color_override("font_color",PAPER)
+	button.add_theme_color_override("font_disabled_color",Color("#a4a49a"))
+	button.add_theme_stylebox_override("normal",skin(Color("#242723dc"),1,Color("#807d70")))
+	button.add_theme_stylebox_override("hover",skin(Color("#49483c"),3))
+	button.add_theme_stylebox_override("pressed",skin(Color("#695a43"),4))
+	button.add_theme_stylebox_override("disabled",skin(Color("#25262389"),1,Color("#56574e")))
+	var focus_style := skin(Color.TRANSPARENT,3)
+	focus_style.draw_center = false
+	focus_style.border_width_bottom = 1
+	button.add_theme_stylebox_override("focus",focus_style)
+
+func show_vitals(active: bool, hp: int, infection: int, weapon: String, ammo: int) -> void:
+	vitals.visible = active
+	if not active:
+		return
+	vitals.offset_top = -235 if touch_mode else -88
+	vitals.offset_bottom = vitals.offset_top + 64
+	stats.text = "%s%s\n生命 %d　感染 %d%%" % [weapon, "　× %d"%ammo if ammo>=0 else "", hp, infection]
+	var critical := hp<=35 or infection>=70
+	stats.modulate = ALERT if critical else Color.WHITE
+	life.value = hp
+	life.modulate = ALERT if critical else Color.WHITE
+
+func show_prompt(value: String, fraction: float, actionable: bool, verb := "交互") -> void:
+	hint.text = value
+	prompt.visible = not value.is_empty()
+	progress.visible = fraction>=0
+	progress.value = maxf(0,fraction)
+	if touch.interact_ready!=actionable or touch.interact_caption!=verb:
+		touch.interact_caption = verb
+		touch.interact_ready = actionable
+		touch.queue_redraw()
 
 func menu(title: String, description: String, cover := false) -> void:
 	first_button = null
-	menu_finger=-1
-	pressed_button=null
+	menu_finger = -1
+	pressed_button = null
 	for item in overlay.get_children():
 		overlay.remove_child(item)
 		item.queue_free()
@@ -100,49 +215,103 @@ func menu(title: String, description: String, cover := false) -> void:
 	touch.controller_enabled = false
 	touch.reset_input()
 	overlay.show()
-	var shade := ColorRect.new()
+	var shade := TextureRect.new()
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0,.35,.68,1])
+	gradient.colors = PackedColorArray([Color("#111410fa"),Color("#151711ee"),Color("#191b1540"),Color("#12141015")]) if cover else PackedColorArray([Color("#101310fa"),Color("#171a16f9"),Color("#1b1d18f2"),Color("#111411e8")])
+	var surface := GradientTexture2D.new()
+	surface.gradient = gradient
+	surface.width = 128
+	surface.height = 1
+	shade.texture = surface
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.color = Color("#071b1c15") if cover else Color("#071b1cb8")
-	var panel := PanelContainer.new()
-	overlay.add_child(panel)
-	panel.anchor_left = .05 if cover else .20
-	panel.anchor_top = .15 if cover else .07
-	panel.anchor_right = .40 if cover else .80
-	panel.anchor_bottom = .84 if cover else .94
-	panel.add_theme_stylebox_override("panel",skin(Color("#172b2aef"),4))
+
+	header = VBoxContainer.new()
+	overlay.add_child(header)
+	header.anchor_left = .065
+	header.anchor_right = .42
+	header.anchor_top = .095 if cover else .15
+	header.add_theme_constant_override("separation",8)
+	header.add_child(caption("城 南 电 台　 /　值 守 频 段" if cover else "城 南 电 台　 /　第 %02d 班"%watch_number,15,BRASS))
+	var dial := Control.new()
+	dial.custom_minimum_size.y = 21
+	header.add_child(dial)
+	dial.draw.connect(func():
+		var width := minf(272,dial.size.x)
+		dial.draw_line(Vector2(0,17),Vector2(width,17),Color("#7b7765"),1)
+		for i in 37:
+			var x := width*i/36.0
+			dial.draw_line(Vector2(x,5 if i%6==0 else 12),Vector2(x,16),Color("#aaa592"),1)
+		var needle := width*(.23+.2*(watch_number-1))
+		dial.draw_rect(Rect2(needle,1,3,19),BRASS))
+	var heading := caption(title,76 if cover else 47)
+	heading.add_theme_font_override("font",serif)
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	header.add_child(heading)
+	var sub := caption(description,19,ASH)
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	header.add_child(sub)
+
 	scroll = ScrollContainer.new()
+	overlay.add_child(scroll)
+	scroll.anchor_left = .065 if cover else .475
+	scroll.anchor_right = .415 if cover else .93
+	scroll.anchor_top = .45 if cover else .115
+	scroll.anchor_bottom = .96 if cover else .915
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	panel.add_child(scroll)
+	scroll.follow_focus = true
 	body = VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation",9)
+	body.add_theme_constant_override("separation",6)
 	scroll.add_child(body)
-	body.add_child(caption(title,48 if cover else 30,Color("#e9d3a2")))
-	paragraph(description)
+
+func manifest(names: Array, bag: Array, stock: Array) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation",22)
+	grid.add_theme_constant_override("v_separation",3)
+	header.add_child(grid)
+	for column in ["物资","随身","据点"]:
+		grid.add_child(caption(column,16,BRASS))
+	for i in names.size():
+		grid.add_child(caption(names[i],18))
+		for amount in [bag[i],stock[i]]:
+			var number := caption(str(amount),18,ASH if int(amount)==0 else PAPER)
+			number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			grid.add_child(number)
+
+func section(value: String) -> void:
+	var row := HBoxContainer.new()
+	body.add_child(row)
+	row.add_child(caption(value,16,BRASS))
+	var rule := HSeparator.new()
+	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(rule)
 
 func paragraph(value: String) -> void:
 	if value.is_empty():
 		return
-	var label := caption(value,17,Color("#cedad0"))
+	var label := caption(value,18,ASH)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(label)
 
 func option(id: String, value: String, disabled := false) -> void:
 	var button := Button.new()
+	button.set_meta("choice",id)
 	button.text = value
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.custom_minimum_size.y = 48
-	button.add_theme_font_size_override("font_size",18)
-	button.add_theme_stylebox_override("normal",skin(Color("#29413c"),0))
-	button.add_theme_stylebox_override("hover",skin(Color("#41584b"),2))
-	button.add_theme_stylebox_override("pressed",skin(Color("#586349"),2))
+	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	decorate_button(button)
 	button.disabled = disabled
 	button.pressed.connect(func(): choice.emit(id))
 	body.add_child(button)
-	if not disabled and first_button == null:
+	if not disabled and first_button==null:
 		first_button = button
-		button.grab_focus()
+		if not touch_mode:
+			button.grab_focus()
 
 func field() -> void:
 	menu_finger=-1
@@ -174,12 +343,16 @@ func _input(event: InputEvent) -> void:
 				return
 			menu_finger=event.index
 			pressed_button=button
+			if is_instance_valid(button):
+				button.modulate = Color("#f5d095")
 			press_at=event.position
 			dragged=false
 			scroll_at=scroll.scroll_vertical if overlay.visible else 0
 			get_viewport().set_input_as_handled()
 		elif event.index==menu_finger:
 			var button := pressed_button
+			if is_instance_valid(button):
+				button.modulate = Color.WHITE
 			menu_finger=-1
 			pressed_button=null
 			get_viewport().set_input_as_handled()
@@ -188,6 +361,8 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag and event.index==menu_finger:
 		var offset: Vector2=event.position-press_at
 		dragged=dragged or offset.length()>12
+		if dragged and is_instance_valid(pressed_button):
+			pressed_button.modulate = Color.WHITE
 		if dragged and overlay.visible:
 			scroll.scroll_vertical=scroll_at-roundi(offset.y)
 		get_viewport().set_input_as_handled()

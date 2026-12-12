@@ -23,6 +23,7 @@ var held := Node3D.new()
 var handlight := OmniLight3D.new()
 var title_camera := Camera3D.new()
 var page := "title"
+var roster_origin := "pause"
 var has_save := false
 var started := false
 var item_slot := -1
@@ -38,6 +39,7 @@ var footsteps := 0.0
 var refresh_wait := 0.0
 var save_wait := 0.0
 var danger_wait := 0.0
+var status_time := 0.0
 var night_ticks := 0.0
 var buddy_wait := 0.0
 var buddy_goal := Vector3.ZERO
@@ -77,6 +79,8 @@ func _ready() -> void:
 	open_menu("title")
 
 func open_menu(next: String) -> void:
+	if next=="roster" and page in ["pause","base"]:
+		roster_origin = page
 	page = next
 	audio.stop_all()
 	pending.clear()
@@ -126,6 +130,7 @@ func start_run(fresh: bool, seed_override := 0) -> void:
 	survivor.dodge_cooldown = 0
 	attack_wait = 0
 	danger_wait = 0
+	status_time = 0
 	last_dispatch = -1
 	guest.visible = bool(state.events.get("carrying_passenger",false))
 	guest.position = survivor.position+Vector3(1.3,0,1)
@@ -159,17 +164,11 @@ func checkpoint() -> void:
 		notice("存档写入失败：" + error_string(error))
 
 func _notification(what: int) -> void:
-	if what==NOTIFICATION_WM_GO_BACK_REQUEST and page=="title":
-		get_tree().quit()
-		return
-	if what==NOTIFICATION_WM_GO_BACK_REQUEST and started:
-		if page=="field":
-			open_menu("pause")
-			checkpoint()
-		elif page=="pause":
-			field()
-		elif page not in ["ending","loss","title","confirm"]:
-			open_menu("pause")
+	if what==NOTIFICATION_WM_GO_BACK_REQUEST:
+		if page=="title":
+			get_tree().quit()
+		else:
+			go_back()
 		return
 	if what in [NOTIFICATION_APPLICATION_PAUSED,NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_CLOSE_REQUEST] and started:
 		if page=="field":
@@ -195,7 +194,7 @@ func choose(id: String) -> void:
 			checkpoint()
 			started = false
 			open_menu("title")
-		"title","pause","pack","journal","roster","help":
+		"title","pause","pack","journal","roster","help","base":
 			open_menu(bits[0])
 		"back":
 			open_menu("pause" if started else "title")
@@ -514,6 +513,7 @@ func make_noise(at: Vector3, reach: float) -> void:
 func take_hit(damage: int, strain: int) -> void:
 	if page!="field" or state.bleed>0 or survivor.dodge_time>0 or danger_wait>0:
 		return
+	status_time = 5
 	danger_wait=.72
 	search_point={}
 	if state.shield>0:
@@ -563,6 +563,7 @@ func attack() -> void:
 	if attack_wait>0 or state.bleed>0:
 		return
 	search_point={}
+	status_time = 4
 	var arm := state.weapon
 	if arm>=5 and not state.consume_ammo():
 		notice("弹药用尽，可在行囊换回近战武器。")
@@ -650,7 +651,7 @@ func interact() -> void:
 				notice("这个容器已经搜过。")
 			elif search_point.is_empty():
 				search_point=focus
-				search_time=1.15 if state.leader==4 else 1.8
+				search_time=search_duration()
 				make_noise(focus.pos,5)
 		"event":
 			if not state.events.has(focus.id):
@@ -683,24 +684,40 @@ func objective_position() -> Vector3:
 						return p.pos
 	return District.BASE+Vector3(-2,0,-3)
 
+func search_duration() -> float:
+	return 1.15 if state.leader==4 else 1.8
+
 func refresh_hud() -> void:
 	if page!="field":
 		return
-	focus=find_focus()
+	focus = find_focus()
 	var phases := ["拂晓","白昼","黄昏","夜晚"]
-	ui.objective.text=("%s　·　%s" % [state.needed(),bearing(objective_position())]) if state.home_owned else "接通油站电台 · "+bearing(objective_position())
+	ui.band.text = "电台　/　第 %02d 班　·　%s" % [state.watch+1,phases[state.phase()]]
+	var task := state.needed() if state.home_owned else "接通油站电台"
+	ui.objective.text = task+"　"+bearing(objective_position())
 	if state.ready_to_report() and not state.can_report():
-		ui.objective.text=dispatch_summary()+"　·　"+radio_status()
-	ui.stats.text="%s　%s　·　生命 %d　感染 %d%%　·　%s%s" % [state.NAMES[state.leader],phases[state.phase()],state.hp,state.infection,state.WEAPONS[state.weapon],
-		"  %d"%int(state.bag[4]) if state.weapon>=5 else ""]
+		ui.objective.text = dispatch_summary()+"　"+radio_status()
+
+	var vitals_needed := status_time>0 or state.hp<=35 or state.infection>=70
+	if not vitals_needed:
+		for enemy in enemies:
+			if enemy.alert>0 and survivor.position.distance_squared_to(enemy.position)<36:
+				vitals_needed = true
+				break
+	ui.show_vitals(vitals_needed,state.hp,state.infection,state.WEAPONS[state.weapon],int(state.bag[4]) if state.weapon>=5 else -1)
+	ui.crosshair.visible = state.weapon>=5 and state.bleed<=0
+	var key := "交互" if ui.touch_mode else "[ E ]"
 	if state.bleed>0:
-		ui.hint.text="交互求救　·　剩余 %d 秒"%ceili(state.bleed)
+		ui.show_prompt("%s　求救　·　剩余 %d 秒"%[key,ceili(state.bleed)],-1,true,"求救")
 	elif not search_point.is_empty():
-		ui.hint.text="搜寻中　%.1f 秒"%search_time
+		ui.show_prompt("正在搜寻　"+str(search_point.title),1.0-search_time/search_duration(),false)
 	elif not focus.is_empty():
-		ui.hint.text="交互　·　"+str(focus.title)+("（已搜）" if state.opened.has(focus.id) else "")
+		var spent: bool = (focus.kind=="cache" and state.opened.has(focus.id)) or (focus.kind=="event" and state.events.has(focus.id))
+		var verb: String = {"cache":"搜寻","door":"关门" if district.door_open else "开门","base":"电台","home":"电台","dispatch":"接听","event":"查看"}.get(focus.kind,"交互")
+		var action := "已查看" if spent else (verb if ui.touch_mode else key+" "+verb)
+		ui.show_prompt("%s　%s"%[action,focus.title],-1,not spent,verb if not spent else "已查")
 	else:
-		ui.hint.text=""
+		ui.show_prompt("",-1,false)
 
 func notice(value: String, duration := 2.8) -> void:
 	ui.message.text=value
@@ -710,16 +727,26 @@ func queue_action(id: StringName) -> void:
 	if page=="field" and id not in pending:
 		pending.append(id)
 
+func go_back() -> void:
+	match page:
+		"field":
+			open_menu("pause")
+			checkpoint()
+		"pause","base","event": field()
+		"item": open_menu("pack")
+		"pack","journal": open_menu("pause")
+		"roster": open_menu(roster_origin)
+		"confirm": open_menu("title")
+		"help": open_menu("pause" if started else "title")
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode==KEY_ESCAPE or (event.physical_keycode==KEY_TAB and page in ["field","pause"]):
+			go_back()
+			get_viewport().set_input_as_handled()
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode in [KEY_TAB,KEY_ESCAPE]:
-			if page=="field":
-				open_menu("pause")
-			elif page=="pause":
-				field()
-			elif started and page in ["pack","roster","journal","help","item","base","event"]:
-				open_menu("pause")
-			return
 		if page!="field":
 			return
 		match event.physical_keycode:
@@ -768,6 +795,7 @@ func _physics_process(delta: float) -> void:
 			night_ticks=0
 			take_hit(5,2)
 	attack_wait=maxf(0,attack_wait-delta)
+	status_time = maxf(0,status_time-delta)
 	danger_wait=maxf(0,danger_wait-delta)
 	state.lamp=maxf(0,state.lamp-delta)
 	handlight.visible=state.lamp>0

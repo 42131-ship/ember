@@ -15,6 +15,9 @@ var stick_origin := Vector2.ZERO
 var controller_enabled := true
 var attack_caption := "挥击"
 var attack_finger := -1
+var interact_ready := false
+var interact_caption := "交互"
+var fingers := {}
 
 
 func _ready() -> void:
@@ -32,20 +35,27 @@ func reset_input() -> void:
 	move_finger = -1
 	view_finger = -1
 	attack_finger = -1
+	fingers.clear()
 	motion = Vector2.ZERO
 	queue_redraw()
 
 
 func button_position(index: int) -> Vector2:
-	const OFFSETS := [Vector2(65, 126), Vector2(65, 48), Vector2(149, 55)]
+	const OFFSETS := [Vector2(65, 142), Vector2(65, 54), Vector2(155, 58)]
 	return size - OFFSETS[index]
 
 
 func _input(event: InputEvent) -> void:
 	if not visible or not controller_enabled:
 		return
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		event = make_input_local(event)
 	if event is InputEventScreenTouch:
 		if not event.pressed:
+			var action = fingers.find_key(event.index)
+			if action!=null:
+				fingers.erase(action)
+				queue_redraw()
 			if attack_finger==event.index:
 				attack_finger=-1
 			if event.index == move_finger:
@@ -59,6 +69,10 @@ func _input(event: InputEvent) -> void:
 			return
 		for index in ACTIONS.size():
 			if event.position.distance_to(button_position(index)) < BUTTON_RADIUS + 7.0:
+				if fingers.has(index):
+					return
+				fingers[index] = event.index
+				queue_redraw()
 				if ACTIONS[index]==&"attack":
 					attack_finger=event.index
 				acted.emit(ACTIONS[index])
@@ -79,16 +93,43 @@ func _input(event: InputEvent) -> void:
 			looked.emit(event.relative)
 
 
+func glyph(index: int, p: Vector2, tint: Color) -> void:
+	var path: PackedVector2Array
+	match index:
+		0:
+			# 箱盖、搭扣和箱身共用一条轮廓。
+			path = PackedVector2Array([Vector2(-11,-5),Vector2(11,-5),Vector2(11,8),Vector2(-11,8),Vector2(-11,-5)])
+			draw_line(p+Vector2(-12,-1),p+Vector2(12,-1),tint,2,true)
+			draw_line(p+Vector2(0,-2),p+Vector2(0,3),tint,3,true)
+		1:
+			if attack_caption=="射击":
+				draw_arc(p,7,0,TAU,28,tint,1.6,true)
+				for dir in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
+					draw_line(p+dir*5,p+dir*12,tint,2,true)
+				return
+			path = PackedVector2Array([Vector2(-9,10),Vector2(-11,8),Vector2(6,-10),Vector2(10,-10),Vector2(10,-6),Vector2(-9,10)])
+		2:
+			path = PackedVector2Array([Vector2(-9,7),Vector2(-1,-3),Vector2(-8,-7)])
+			draw_polyline(PackedVector2Array([p+Vector2(0,8),p+Vector2(9,-2),p+Vector2(2,-7)]),tint,2,true)
+	for n in path.size():
+		path[n] += p
+	draw_polyline(path,tint,2,true)
+
 func _draw() -> void:
-	var base := stick_origin if move_finger != -1 else Vector2(91, size.y - 90)
-	draw_circle(base, RADIUS, Color("#202722ad"), true, -1.0, true)
-	draw_arc(base, RADIUS, 0.0, TAU, 48, Color("#dbd4ad72"), 1.5, true)
-	draw_circle(base + motion * RADIUS, 19.0, Color("#d7cdaca6"), true, -1.0, true)
+	var base := stick_origin if move_finger!=-1 else Vector2(88,size.y-86)
+	var rim := Color("#d6d0bc99")
+	draw_circle(base,RADIUS,Color("#14161470"),true,-1,true)
+	for i in 4:
+		var angle := PI*.5*i
+		draw_arc(base,RADIUS,angle-.55,angle+.55,16,rim,1.5,true)
+	draw_circle(base+motion*RADIUS,15,Color("#c5c0ad82"),true,-1,true)
 	var font := get_theme_default_font()
 	for index in ACTIONS.size():
-		var center := button_position(index)
-		draw_circle(center, BUTTON_RADIUS, Color("#222822cf"), true, -1.0, true)
-		draw_arc(center, BUTTON_RADIUS, 0.0, TAU, 36, Color("#ddba748c"), 1.5, true)
-		var caption: String = attack_caption if ACTIONS[index]==&"attack" else CAPTIONS[index]
-		var width := font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-		draw_string(font, center + Vector2(-width * 0.5, 6), caption, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("#ece3cd"))
+		var p := button_position(index)
+		var active := fingers.has(index)
+		var tint := Color("#fad18c") if index==0 and interact_ready else Color("#ebe6d6")
+		draw_circle(p,BUTTON_RADIUS,Color("#4c483bef") if active else Color("#171a17a8"),true,-1,true)
+		draw_arc(p,BUTTON_RADIUS,0,TAU,52,Color(tint,.94 if active or (index==0 and interact_ready) else .51),2 if active else 1.4,true)
+		glyph(index,p+Vector2(0,-8),tint)
+		var label: String = [interact_caption,attack_caption,CAPTIONS[2]][index]
+		draw_string(font,p+Vector2(-31,20),label,HORIZONTAL_ALIGNMENT_CENTER,62,15,tint)
