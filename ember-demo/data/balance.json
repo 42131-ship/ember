@@ -1,0 +1,179 @@
+{
+  "meta": {
+    "version": "0.1.0-m1",
+    "title": "余烬 EMBER · 灰盒原型",
+    "dayLengthSec": 720,
+    "tilePx": 48,
+    "note": "所有数值可直接改动，改完刷新页面即生效。速度为像素/秒，时间单位为秒，帧数据为 60fps 帧数。"
+  },
+  "player": {
+    "hp": 100,
+    "stamina": 100,
+    "staminaRegen": 18,
+    "staminaRegenDelay": 0.45,
+    "walkSpeed": 160,
+    "sprintSpeed": 272,
+    "crouchSpeed": 76,
+    "radius": 16,
+    "attackStamina": 12,
+    "dodge": { "cost": 22, "distance": 120, "duration": 0.32, "iframes": 0.2, "cooldown": 0.6 },
+    "infectedMax": 100,
+    "biteInfection": 16,
+    "downedBleedSec": 25,
+    "reviveSec": 3.0,
+    "reviveRange": 56,
+    "pipe": {
+      "durability": 100,
+      "durabilityPerHit": 1.2,
+      "comboWindowFrames": 16,
+      "combo": [
+        { "name": "横扫", "dmg": 20, "startup": 8, "active": 6, "recovery": 14, "reach": 86, "arc": 110, "knock": 56, "noise": 2.0, "stamina": 10 },
+        { "name": "回抽", "dmg": 24, "startup": 7, "active": 6, "recovery": 14, "reach": 90, "arc": 110, "knock": 76, "noise": 2.2, "stamina": 11 },
+        { "name": "重砸", "dmg": 34, "startup": 11, "active": 7, "recovery": 22, "reach": 98, "arc": 132, "knock": 180, "noise": 3.2, "stamina": 16 }
+      ]
+    }
+  },
+  "companion": {
+    "name": "苏晚",
+    "role": "医疗",
+    "hp": 70,
+    "speed": 168,
+    "followDistance": 96,
+    "attackRange": 52,
+    "attackCooldown": 1.35,
+    "damage": 9,
+    "downedBleedSec": 30,
+    "reviveChannelSec": 2.6
+  },
+  "zombie": {
+    "hp": 60,
+    "radius": 15,
+    "idleSpeed": 26,
+    "alertSpeed": 74,
+    "chaseSpeed": 122,
+    "attackRange": 46,
+    "windup": 0.55,
+    "damage": 10,
+    "cooldown": 1.4,
+    "stagger": 0.45,
+    "staggerResist": 0.35,
+    "sightDay": 330,
+    "sightNight": 230,
+    "fov": 110,
+    "hearingScale": 160,
+    "nightHearingMul": 1.35,
+    "maxConcurrentAttackers": 2,
+    "giveUpSec": 7,
+    "groupSize": [3, 4],
+    "maxAlive": 12,
+    "variants": {
+      "walker": { "hpMul": 1.0, "speedMul": 1.0, "dmgMul": 1.0, "label": "行尸" },
+      "screamer": { "hpMul": 0.75, "speedMul": 0.9, "dmgMul": 0.6, "label": "尖叫者", "screamNoise": 6.0, "screamRadius": 420 },
+      "bloater": { "hpMul": 1.6, "speedMul": 0.72, "dmgMul": 1.3, "label": "肿胀者", "burstDamage": 26, "burstRadius": 88 }
+    }
+  },
+  "noise": {
+    "crouch": 0.2,
+    "walk": 1.0,
+    "sprint": 3.2,
+    "attack": 2.0,
+    "hit": 4.0,
+    "search": 3.0,
+    "door": 2.5,
+    "scream": 6.0,
+    "memorySec": 4.5
+  },
+  "time": {
+    "phases": [
+      { "id": "dawn", "name": "拂晓", "to": 0.08, "light": 0.55, "threat": 0.9 },
+      { "id": "day", "name": "白昼", "to": 0.55, "light": 1.0, "threat": 1.0 },
+      { "id": "dusk", "name": "黄昏", "to": 0.72, "light": 0.5, "threat": 1.2 },
+      { "id": "night", "name": "夜晚", "to": 1.0, "light": 0.18, "threat": 1.6 }
+    ],
+    "duskWarnAt": 0.55,
+    "nightLockOutWarnSec": 90
+  },
+  "director": {
+    "intensity": {
+      "fromKill": 0.12,
+      "fromNoise": 0.05,
+      "fromNight": 0.28,
+      "fromLowHp": 0.18,
+      "decay": 0.055
+    },
+    "buildToPeak": 3.4,
+    "peakToRelax": 1.0,
+    "relaxDuration": 36,
+    "spawnInterval": [90, 180],
+    "spawnIntervalNightMul": 0.55,
+    "maxAliveBonusAtNight": 3
+  },
+  "loot": {
+    "rarityWeights": { "L1": 40, "L2": 30, "L3": 18, "L4": 9, "L5": 3 },
+    "slotWeights": [25, 50, 25],
+    "pityBoostPerContainer": 0.15,
+    "pitySlotBoost": 0.04,
+    "pityMax": 6,
+    "hardPityContainers": 45,
+    "l5PerPhase": 2,
+    "recentDupeMul": 0.5,
+    "nightRarityMul": { "L3": 1.15, "L4": 1.2, "L5": 1.25 },
+    "needRarityMul": { "L3": 1.25, "L4": 1.2 },
+    "zoneWeights": {
+      "suburb": { "food": 1.3, "scrap": 1.2, "tools": 1.1, "melee": 1.15, "meds": 0.95, "ammo": 0.8, "fuel": 0.9, "intel": 0.9, "keepsake": 1.0 },
+      "shop": { "food": 1.5, "scrap": 1.1, "keepsake": 1.1, "meds": 1.0 },
+      "clinic": { "meds": 1.9, "tools": 1.1, "intel": 1.2 },
+      "station": { "fuel": 1.8, "tools": 1.3, "scrap": 1.2, "ammo": 1.1 },
+      "home": { "keepsake": 1.4, "food": 1.1, "intel": 1.2 }
+    }
+  },
+  "items": [
+    { "id": "can", "name": "罐头", "cat": "food", "rarity": "L1", "value": 1 },
+    { "id": "water", "name": "瓶装水", "cat": "food", "rarity": "L1", "value": 1 },
+    { "id": "biscuit", "name": "压缩饼干", "cat": "food", "rarity": "L2", "value": 2 },
+    { "id": "nutri", "name": "医用营养液", "cat": "food", "rarity": "L3", "value": 5 },
+
+    { "id": "patch", "name": "创可贴", "cat": "meds", "rarity": "L1", "value": 1 },
+    { "id": "bandage", "name": "绷带", "cat": "meds", "rarity": "L2", "value": 2 },
+    { "id": "painkiller", "name": "止痛药", "cat": "meds", "rarity": "L2", "value": 2 },
+    { "id": "antibiotic", "name": "抗生素", "cat": "meds", "rarity": "L3", "value": 5 },
+    { "id": "serum", "name": "血清", "cat": "meds", "rarity": "L4", "value": 12 },
+    { "id": "vaccine", "name": "疫苗样本", "cat": "meds", "rarity": "L5", "value": 30 },
+
+    { "id": "cloth", "name": "破布", "cat": "scrap", "rarity": "L1", "value": 1 },
+    { "id": "can_empty", "name": "易拉罐", "cat": "scrap", "rarity": "L1", "value": 1 },
+    { "id": "metal", "name": "废金属", "cat": "scrap", "rarity": "L1", "value": 1 },
+    { "id": "battery", "name": "电池", "cat": "scrap", "rarity": "L2", "value": 2 },
+    { "id": "circuit", "name": "电路板", "cat": "scrap", "rarity": "L2", "value": 2 },
+    { "id": "powder", "name": "火药", "cat": "scrap", "rarity": "L3", "value": 5 },
+
+    { "id": "tape", "name": "胶带", "cat": "tools", "rarity": "L2", "value": 2 },
+    { "id": "torch", "name": "手电", "cat": "tools", "rarity": "L2", "value": 2 },
+    { "id": "crowbar", "name": "撬棍", "cat": "tools", "rarity": "L3", "value": 5 },
+    { "id": "hazmat", "name": "防化服", "cat": "tools", "rarity": "L4", "value": 12 },
+
+    { "id": "pipe", "name": "钢管", "cat": "melee", "rarity": "L1", "value": 1 },
+    { "id": "bat", "name": "球棒", "cat": "melee", "rarity": "L1", "value": 1 },
+    { "id": "axe", "name": "消防斧", "cat": "melee", "rarity": "L2", "value": 2 },
+    { "id": "knife", "name": "猎刀", "cat": "melee", "rarity": "L2", "value": 2 },
+    { "id": "hero_melee", "name": "退役撬棍", "cat": "melee", "rarity": "L4", "value": 12 },
+
+    { "id": "pistol_ammo", "name": "手枪弹", "cat": "ammo", "rarity": "L2", "value": 2 },
+    { "id": "rifle_ammo", "name": "步枪弹", "cat": "ammo", "rarity": "L3", "value": 5 },
+    { "id": "sniper_ammo", "name": "重狙弹", "cat": "ammo", "rarity": "L4", "value": 12 },
+
+    { "id": "photo", "name": "旧照片", "cat": "keepsake", "rarity": "L1", "value": 1 },
+    { "id": "doll", "name": "玩偶", "cat": "keepsake", "rarity": "L2", "value": 2 },
+    { "id": "ring", "name": "婚戒", "cat": "keepsake", "rarity": "L3", "value": 5 },
+    { "id": "letter", "name": "家书", "cat": "keepsake", "rarity": "L3", "value": 5 },
+
+    { "id": "note", "name": "便签", "cat": "intel", "rarity": "L2", "value": 2 },
+    { "id": "diary", "name": "日记", "cat": "intel", "rarity": "L3", "value": 5 },
+    { "id": "military_file", "name": "军方文件", "cat": "intel", "rarity": "L4", "value": 12 },
+    { "id": "truth_file", "name": "真相文件", "cat": "intel", "rarity": "L5", "value": 30 },
+
+    { "id": "fuel_can", "name": "燃料罐", "cat": "fuel", "rarity": "L2", "value": 2 },
+    { "id": "gasoline", "name": "汽油", "cat": "fuel", "rarity": "L3", "value": 5 },
+    { "id": "vehicle_blueprint", "name": "载具蓝图", "cat": "fuel", "rarity": "L4", "value": 12 }
+  ]
+}

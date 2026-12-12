@@ -1,0 +1,63 @@
+{
+  "meta": {
+    "name": "Zone 1 · 城郊社区（灰盒）",
+    "width": 48,
+    "height": 36,
+    "note": "网格坐标；[x,y,w,h] 为左上角与宽高。门位于墙线正中，门格会被替换为可开关的门。"
+  },
+  "playerStart": [37.5, 27.0],
+  "companionStart": [36.2, 27.4],
+  "buildings": [
+    { "id": "shop", "name": "便利店", "zone": "shop", "rect": [3, 2, 11, 8], "door": [8, 9] },
+    { "id": "apartment", "name": "公寓", "zone": "home", "rect": [33, 2, 12, 9], "door": [38, 10] },
+    { "id": "clinic", "name": "废弃诊所", "zone": "clinic", "rect": [3, 23, 11, 9], "door": [8, 23] },
+    { "id": "base", "name": "加油站据点", "zone": "station", "rect": [31, 22, 14, 10], "door": [37, 22], "safe": true }
+  ],
+  "barricades": [
+    [20, 7, 2, 1],
+    [26, 12, 6, 1],
+    [16, 26, 1, 5],
+    [22, 30, 5, 1]
+  ],
+  "containers": [
+    { "id": "shop_shelf_a", "type": "shelf", "tx": 5, "ty": 4, "poi": "便利店" },
+    { "id": "shop_shelf_b", "type": "shelf", "tx": 11, "ty": 4, "poi": "便利店" },
+    { "id": "shop_fridge", "type": "fridge", "tx": 5, "ty": 7, "poi": "便利店" },
+    { "id": "shop_desk", "type": "desk", "tx": 11, "ty": 7, "poi": "便利店" },
+    { "id": "apt_kitchen_a", "type": "kitchen", "tx": 35, "ty": 4, "poi": "公寓" },
+    { "id": "apt_kitchen_b", "type": "kitchen", "tx": 43, "ty": 4, "poi": "公寓" },
+    { "id": "apt_locker", "type": "locker", "tx": 35, "ty": 8, "poi": "公寓" },
+    { "id": "apt_trunk", "type": "trunk", "tx": 43, "ty": 8, "poi": "公寓" },
+    { "id": "clinic_medkit", "type": "medkit", "tx": 5, "ty": 25, "poi": "诊所" },
+    { "id": "clinic_pharmacy_a", "type": "pharmacy", "tx": 11, "ty": 25, "poi": "诊所" },
+    { "id": "clinic_pharmacy_b", "type": "pharmacy", "tx": 5, "ty": 29, "poi": "诊所" },
+    { "id": "clinic_desk", "type": "desk", "tx": 11, "ty": 29, "poi": "诊所" },
+    { "id": "base_store", "type": "crate", "tx": 33, "ty": 24, "poi": "加油站据点", "base": true },
+    { "id": "base_toolbox", "type": "toolbox", "tx": 42, "ty": 24, "poi": "加油站据点", "base": true },
+    { "id": "plaza_crate", "type": "crate", "tx": 22, "ty": 18, "poi": "路障街口" },
+    { "id": "plaza_dumpster", "type": "dumpster", "tx": 26, "ty": 20, "poi": "路障街口" },
+    { "id": "road_trunk", "type": "trunk", "tx": 18, "ty": 12, "poi": "路障街口" }
+  ],
+  "spawns": [
+    [20, 6],
+    [27, 9],
+    [17, 17],
+    [28, 26],
+    [16, 33],
+    [45, 15],
+    [45, 32],
+    [9, 14],
+    [40, 15]
+  ],
+  "lamps": [
+    { "x": 37.5, "y": 26.5, "r": 300, "label": "据点灯" },
+    { "x": 24.0, "y": 18.0, "r": 220, "label": "街灯" }
+  ],
+  "pois": [
+    { "name": "便利店", "x": 8, "y": 1 },
+    { "name": "公寓", "x": 38, "y": 1 },
+    { "name": "废弃诊所", "x": 8, "y": 32.4 },
+    { "name": "加油站据点", "x": 37, "y": 21 },
+    { "name": "路障街口", "x": 24, "y": 17 }
+  ]
+}

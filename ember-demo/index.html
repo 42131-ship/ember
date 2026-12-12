@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>余烬 EMBER · 灰盒原型</title>
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="frame">
+    <div id="err-banner"></div>
+    <canvas id="game"></canvas>
+
+    <div id="screen-title" class="overlay">
+      <div class="panel">
+        <div class="tag">ZONE 1 · 城郊社区 · 灰盒原型 v0.1</div>
+        <h1>余烬 <span>EMBER</span></h1>
+        <p class="lead">天亮着出去，天黑前回来。<br />带回来的东西，决定这个社区还能撑几天。</p>
+        <div id="title-meta" class="meta"></div>
+        <div class="controls">
+          <div><kbd>WASD</kbd> 移动</div>
+          <div><kbd>鼠标</kbd> 瞄准</div>
+          <div><kbd>左键</kbd> 钢管连击</div>
+          <div><kbd>空格</kbd> 翻滚（有无敌帧）</div>
+          <div><kbd>Shift</kbd> 冲刺（很吵）</div>
+          <div><kbd>Ctrl</kbd> 蹲行（很轻）</div>
+          <div><kbd>E</kbd> 搜刮 / 开门 / 救人</div>
+          <div><kbd>1</kbd>/<kbd>2</kbd> 绷带 / 抗生素</div>
+          <div><kbd>F</kbd> 手电</div>
+          <div><kbd>V</kbd> 声音可视化</div>
+          <div><kbd>F3</kbd> 调试信息</div>
+          <div><kbd>Esc</kbd> 暂停</div>
+        </div>
+        <div class="actions">
+          <button id="btn-start" class="primary">开始第 <span id="day-num">1</span> 天</button>
+          <button id="btn-help" class="ghost">玩法说明</button>
+          <button id="btn-wipe" class="ghost danger">清空存档</button>
+        </div>
+        <p class="foot">听脚步：人的脚步是稳的，尸的脚步是乱的。耳机建议。</p>
+        <div id="boot-error" class="error"></div>
+      </div>
+    </div>
+
+    <div id="screen-settle" class="overlay hidden"></div>
+    <div id="screen-death" class="overlay hidden"></div>
+
+    <div id="screen-pause" class="overlay hidden">
+      <div class="panel narrow">
+        <h2>暂停</h2>
+        <p class="lead">Esc 继续 · R 重新开始这一天</p>
+      </div>
+    </div>
+
+    <div id="screen-help" class="overlay hidden">
+      <div class="panel wide">
+        <h2>怎么活过第一天</h2>
+        <div class="cols">
+          <div>
+            <h3>目标</h3>
+            <p>白昼出门搜刮便利店、公寓、诊所与路障街口；黄昏必须往回走；天黑后据点外会持续增压。回到据点即结算。</p>
+            <h3>战斗</h3>
+            <p>钢管三段：横扫 → 回抽 → 重砸。第三段击退最强，但后摇也最长。翻滚有无敌帧，耐力见角色外环。攻击会制造大量噪音。</p>
+          </div>
+          <div>
+            <h3>声音</h3>
+            <p>丧尸靠听觉与视线找你。冲刺最吵、蹲行最轻。屏幕边缘的橙色脉冲代表尸声，冷白脉冲代表人的脚步（苏晚）。按 V 关闭可视化。</p>
+            <h3>代价</h3>
+            <p>被抓会累积感染，感染满即死。倒地后 25 秒内苏晚可以救你；她也会倒地，甚至永久死亡。容器搜过就永远空了，读档也不刷新。</p>
+          </div>
+        </div>
+        <button id="btn-close-help" class="primary">知道了</button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
