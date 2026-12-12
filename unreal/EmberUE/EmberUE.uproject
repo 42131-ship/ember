@@ -1,0 +1,13 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.6",
+	"Category": "Game",
+	"Description": "余烬 EMBER · 越肩视角丧尸生存",
+	"Modules": [
+		{
+			"Name": "EmberUE",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}
