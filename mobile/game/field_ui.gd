@@ -103,7 +103,7 @@ func menu(title: String, description: String, cover := false) -> void:
 	var shade := ColorRect.new()
 	overlay.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.color = Color("#071b1c66") if cover else Color("#071b1cb8")
+	shade.color = Color("#071b1c15") if cover else Color("#071b1cb8")
 	var panel := PanelContainer.new()
 	overlay.add_child(panel)
 	panel.anchor_left = .05 if cover else .20

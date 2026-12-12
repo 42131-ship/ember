@@ -1,0 +1,17 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/street/surfaces/metal.jpg" id="1"]
+[ext_resource type="Texture2D" path="res://assets/street/surfaces/metal_n.jpg" id="2"]
+[ext_resource type="Texture2D" path="res://assets/street/surfaces/metal_r.jpg" id="3"]
+
+[resource]
+albedo_color = Color(0.3412, 0.4667, 0.4275, 1)
+vertex_color_use_as_albedo = true
+vertex_color_is_srgb = true
+roughness = 0.89
+albedo_texture = ExtResource("1")
+texture_filter = 5
+normal_enabled = true
+normal_scale = 0.42
+normal_texture = ExtResource("2")
+roughness_texture = ExtResource("3")

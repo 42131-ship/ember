@@ -16,6 +16,14 @@
 
 ## 资产迭代
 
+0.3.0 的建筑以设计文档第 7、25、26 章为参照。油站、百货、公寓、便利店、卫生站和道班分别使用独立的建筑模型。建筑、街道设施、植被和新人物保存在 `art/blender/street.blend`。可在 Blender 中打开检查，材质用到的图像已经内嵌。
+
+街区共用表面、印刷图集及授权来源位于 `mobile/assets/street`。Godot 通过模型内的表面名绑定共享材质。需要重新导出本轮资产时，使用下面的 MCP 命令。普通编辑和运行游戏直接使用源码包附带的模型及材质。
+
+```powershell
+python art/blender/build_district_mcp.py --collection street --blender "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
+```
+
 art/blender/district.blend 保留本次的城郊模型，art/blender/service_door.blend 保留可动门。运行时使用 mobile/assets 下的 GLB（二进制 glTF）文件。编辑现有源文件后可直接导出相应模型。
 
 Windows 上的批量生成入口是 art/blender/build_district_mcp.py。使用安装 blender-mcp 与 Python MCP SDK 的解释器，传入本机 blender.exe 的路径。工作流会启动专用 Blender 实例，经 MCP（模型上下文协议）的标准输入输出连接本机插件，确认场景后重建模型，读回场景并关闭专用实例。重建会写回 district.blend 和对应 GLB，应先保存手工修改的版本。Blender 5.2.2、blender-mcp 1.9.4 和对应的 blender_mcp 插件已在本机验证。

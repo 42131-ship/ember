@@ -1,0 +1,14 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/street/surfaces/foliage.png" id="1"]
+
+[resource]
+albedo_color = Color(0.7294, 0.7686, 0.6471, 1)
+vertex_color_use_as_albedo = true
+vertex_color_is_srgb = true
+roughness = 0.89
+albedo_texture = ExtResource("1")
+texture_filter = 5
+transparency = 2
+alpha_scissor_threshold = 0.38
+cull_mode = 2

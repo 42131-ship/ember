@@ -1,11 +1,13 @@
 extends Node3D
 
+const Art = preload("res://game/street_art.gd")
+
 var joints: Array[Node3D] = []
 var phase := 0.0
 var amount := 0.0
 
 func dress(model: PackedScene) -> void:
-	var skin := model.instantiate()
+	var skin := Art.instance(model.resource_path.get_file().get_basename())
 	add_child(skin)
 	for prefix in ["LegL","LegR","ArmL","ArmR"]:
 		var joint := skin.find_child(prefix+"*",true,false) as Node3D
