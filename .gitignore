@@ -20,3 +20,8 @@ unreal/EmberUE/*.sln
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Godot 和 Blender 的本地生成物
+mobile/.godot/
+mobile/.android/
+*.blend1
