@@ -71,7 +71,7 @@ func _ready() -> void:
 	ui.choice.connect(choose)
 	ui.touch.acted.connect(queue_action)
 	ui.touch.looked.connect(survivor.look)
-	title_camera.position = District.BASE + Vector3(12.4,4.3,15.5)
+	title_camera.position = District.BASE + Vector3(5.8,3.5,13.5)
 	title_camera.fov = 51
 	add_child(title_camera)
 	title_camera.look_at(District.BASE+Vector3(-3.7,2.0,2.7))
@@ -117,11 +117,15 @@ func start_run(fresh: bool, seed_override := 0) -> void:
 		state.begin(seed_override if seed_override!=0 else randi())
 		state.events["quick"] = quick_start
 		state.events["buddy"] = 1
+		state.events["compact_streets"] = true
 		state.load_ammo()
 		survivor.position = state.position
 	elif not state.restore():
 		open_menu("title")
 		return
+	if not state.events.has("compact_streets"):
+		state.position = District.BASE
+		state.events["compact_streets"] = true
 	started = true
 	survivor.position = state.position
 	survivor.yaw.rotation.y = state.angle
@@ -441,6 +445,8 @@ func set_weapon() -> void:
 	for child in held.get_children():
 		held.remove_child(child)
 		child.queue_free()
+	player_pose.armed = state.weapon>=5
+	survivor.arm.spring_length = 1.43 if player_pose.armed else 1.88
 	held.position = Vector3(.31,.84,-.08)
 	var piece := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
@@ -455,6 +461,15 @@ func set_weapon() -> void:
 	piece.material_override=mat
 	piece.mesh=mesh
 	held.add_child(piece)
+	if state.weapon>=5:
+		var detail := MeshInstance3D.new()
+		var profile := BoxMesh.new()
+		profile.size = Vector3(.058,.095,.14)
+		detail.mesh = profile
+		detail.position = Vector3(0,-.084,-.035)
+		detail.rotation.x = -.15
+		detail.material_override = mat
+		held.add_child(detail)
 
 func populate() -> void:
 	for enemy in enemies:
@@ -481,7 +496,7 @@ func spawn(id: String, kind: int, at: Vector3) -> void:
 	enemy.position=at
 	enemy.target=survivor
 	enemy.district=district
-	enemy.struck.connect(take_hit)
+	enemy.struck.connect(func(damage: int, strain: int): take_hit(damage,strain,enemy.position))
 	enemy.sounded.connect(enemy_noise)
 	add_child(enemy)
 	enemies.append(enemy)
@@ -495,9 +510,23 @@ func spawn_wave() -> void:
 		if not exists:
 			var off := Vector3(-7+i*4,0,13)
 			var pos := survivor.position+off
-			pos.x=clampf(pos.x,-46,46)
-			pos.z=clampf(pos.z,-89,59)
-			spawn(id,i,pos)
+			pos.x=clampf(pos.x,-38,38)
+			pos.z=clampf(pos.z,-47,57)
+			var cell := Vector2i(roundi(pos.x),roundi(pos.z))
+			# 波次落点沿街坊搜索空地，避开新补入的封闭住房。
+			for radius in range(0,15):
+				var found := false
+				for dx in range(-radius,radius+1):
+					for dz in range(-radius,radius+1):
+						var test := cell+Vector2i(dx,dz)
+						if maxi(absi(dx),absi(dz))==radius and district.navigation.region.has_point(test) and not district.navigation.is_point_solid(test):
+							pos = Vector3(test.x,0,test.y)
+							found = true
+							break
+					if found: break
+				if found:
+					spawn(id,i,pos)
+					break
 
 func enemy_noise(at: Vector3, kind: String) -> void:
 	audio.play_at(kind,at)
@@ -510,11 +539,12 @@ func make_noise(at: Vector3, reach: float) -> void:
 	for enemy in enemies:
 		enemy.hear(at,reach*(1.30 if state.phase()==3 else 1.0))
 
-func take_hit(damage: int, strain: int) -> void:
+func take_hit(damage: int, strain: int, source := Vector3.INF) -> void:
 	if page!="field" or state.bleed>0 or survivor.dodge_time>0 or danger_wait>0:
 		return
 	status_time = 5
 	danger_wait=.72
+	var interrupted := not search_point.is_empty()
 	search_point={}
 	if state.shield>0:
 		state.shield-=1
@@ -533,7 +563,7 @@ func take_hit(damage: int, strain: int) -> void:
 		notice("倒地了。同行人靠近时交互施救。",4)
 		checkpoint()
 	else:
-		notice("受伤 · 闪避可以脱身",1.1)
+		notice(("搜寻中断，先脱身" if interrupted else "受伤") + ("　·　"+bearing(source) if source.is_finite() else ""),1.5)
 
 func rescue() -> void:
 	if buddy_index()<0 or buddy.position.distance_to(survivor.position)>3.4:
@@ -831,6 +861,9 @@ func _physics_process(delta: float) -> void:
 		update_buddy(delta)
 		buddy_pose.advance(previous.distance_to(buddy.position),delta)
 	player_pose.advance(Vector2(survivor.get_real_velocity().x,survivor.get_real_velocity().z).length()*delta,delta)
+	if player_pose.armed:
+		survivor.model.rotation.y = survivor.yaw.rotation.y
+	held.global_position = player_pose.forearms[1].to_global(Vector3(-.013,-.31,-.14))
 	if guest.visible:
 		var previous := guest.position
 		guest_wait-=delta
@@ -871,6 +904,23 @@ func _physics_process(delta: float) -> void:
 	if save_wait>=12:
 		save_wait=0
 		checkpoint()
+
+func _process(_delta: float) -> void:
+	if page!="field" or not is_instance_valid(player_pose):
+		return
+	var camera := survivor.arm.get_child(0) as Camera3D
+	var eye := camera.global_position
+	var shoulder := survivor.global_position+Vector3.UP*1.36
+	player_pose.visible = eye.distance_to(shoulder)>.57
+	held.visible = player_pose.visible
+	if buddy.visible and is_instance_valid(buddy_pose):
+		var center := buddy.global_position+Vector3.UP*1.42
+		var nearest := Geometry3D.get_closest_point_to_segment(center,eye,shoulder)
+		buddy_pose.visible = nearest.distance_squared_to(center)>.46
+	if guest.visible:
+		var center := guest.global_position+Vector3.UP*1.42
+		var nearest := Geometry3D.get_closest_point_to_segment(center,eye,shoulder)
+		guest_pose.visible = nearest.distance_squared_to(center)>.46
 
 func update_buddy(delta: float) -> void:
 	var dist := buddy.position.distance_to(survivor.position)

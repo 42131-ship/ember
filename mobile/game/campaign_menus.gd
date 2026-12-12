@@ -38,11 +38,11 @@ static func draw(game, page: String) -> void:
 			ui.section("本班记录")
 			for k in s.RECORDS[s.watch].size():
 				var found := s.papers.has("%d:%d" % [s.watch,k])
-				ui.paragraph("%s　%s　%s" % ["✓" if found else "○",s.RECORDS[s.watch][k],s.NOTES[s.watch][k]])
+				ui.paragraph("%s　%s　%s" % ["✓" if found else "○",s.SIGNS[s.RECORDS[s.watch][k]],s.NOTES[s.watch][k]])
 			ui.section("街区方位")
 			for i in District.CENTERS.size():
 				var location: Vector3 = District.CENTERS[i]
-				ui.paragraph("%s　%s" % [District.NAMES[i],game.bearing(location)])
+				ui.paragraph("%s　%s" % [s.SIGNS[District.NAMES[i]],game.bearing(location)])
 			ui.section("巡查呼叫")
 			ui.paragraph(game.dispatch_summary())
 			var calls := ["护送居民回油站","用一个零件修中继","回收燃料"]

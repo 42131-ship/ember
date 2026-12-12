@@ -38,10 +38,10 @@ func _ready() -> void:
 
 	yaw.position.y = 1.42
 	add_child(yaw)
-	pitch.position.x = 0.50
+	pitch.position.x = 0.37
 	pitch.rotation.x = -0.13
 	yaw.add_child(pitch)
-	arm.spring_length = 3.25
+	arm.spring_length = 1.88
 	arm.collision_mask = 1
 	arm.margin = 0.08
 	var probe := SphereShape3D.new()
@@ -49,7 +49,7 @@ func _ready() -> void:
 	arm.shape = probe
 	pitch.add_child(arm)
 	var camera := Camera3D.new()
-	camera.fov = 64
+	camera.fov = 61
 	camera.near = 0.08
 	camera.current = true
 	arm.add_child(camera)

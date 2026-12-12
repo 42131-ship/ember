@@ -4,7 +4,7 @@ const Art = preload("res://game/street_art.gd")
 const FACADES := ["oil_station","department_store","walkup","corner_store","health_station","road_depot"]
 const BASE := Vector3(0, 0, 43)
 const NAMES := ["加油站", "超市", "公寓", "便利店", "诊所", "路障"]
-const CENTERS := [BASE, Vector3(-31,0,8), Vector3(31,0,4), Vector3(-32,0,-39), Vector3(31,0,-42), Vector3(0,0,-78)]
+const CENTERS := [BASE, Vector3(-16,0,17), Vector3(17,0,15), Vector3(-17,0,-8), Vector3(16,0,-10), Vector3(0,0,-33)]
 const CACHE_NAMES := ["交接柜", "寄存箱", "封存件", "抽屉", "储物柜", "货架"]
 const CRATES := ["food_crate", "med_case", "tool_chest", "supply_box", "radio_case"]
 const SCENES := "res://assets/district/"
@@ -51,59 +51,72 @@ func _ready() -> void:
 	sun.directional_shadow_max_distance = 32
 	add_child(sun)
 	set_time(0)
-	box(Vector3(0,-0.28,-17), Vector3(108,0.56,164),"#676b5b",true, false)
-	box(Vector3(0,0.008,-16),Vector3(12,.014,158),"#424b4b")
-	for z in range(-90,62,8):
+	box(Vector3(0,-0.28,5), Vector3(85,0.56,117),"#676b5b",true, false)
+	box(Vector3(0,0.008,5),Vector3(9,.014,113),"#424b4b")
+	for z in range(-47,60,8):
 		box(Vector3(0,.022,z), Vector3(.14,.018,3.0),"#c2ac76")
-	for z in [21.0,-25.0]:
-		box(Vector3(0,.014,z),Vector3(91,.022,8),"#485151")
+	for z in [27.0,1.5,-23.5]:
+		box(Vector3(0,.014,z),Vector3(72,.022,5.6),"#485151")
 		for side in [-1,1]:
 			for segment in [-1,1]:
-				box(Vector3(segment*26.1,.048,z+side*4.87),Vector3(39.2,.08,1.64),"#858779")
-		for x in range(-41,47,7):
+				box(Vector3(segment*20.4,.048,z+side*3.5),Vector3(30.4,.08,1.4),"#858779")
+		for x in range(-34,35,7):
 			if absi(x) > 7:
 				box(Vector3(x,.032,z),Vector3(2.7,.012,.12),"#aa9d79")
-	for x in [-52.0,52.0]:
-		box(Vector3(x,1,-17),Vector3(.45,2,163),"#616e68",true)
-	for z in [-98.0,64.0]:
-		box(Vector3(0,1,z),Vector3(104,2,.45),"#616e68",true)
+	for x in [-40.0,40.0]:
+		box(Vector3(x,1,5),Vector3(.45,2,110),"#616e68",true)
+	for z in [-50.0,60.0]:
+		box(Vector3(0,1,z),Vector3(80,2,.45),"#616e68",true)
 	for i in CENTERS.size():
 		if i == 0:
 			build_base()
 		else:
 			build_site(i)
-	for i in range(10):
-		var z := 53.0 - i * 15.0
+	for i in range(8):
+		var z := 53.0 - i * 13.0
 		var side := -1.0 if i % 2 == 0 else 1.0
 		prop("lamp",Vector3(side * 7.4,0,z))
 		prop("bollard",Vector3(-side * 6.5,0,z))
-	for i in range(14):
-		var x := -48.0 if i%2==0 else 47.5
-		var z := -84.0+floori(i/2.0)*20
-		collider(Vector3(x,6.6,z),Vector3(5,13.2,9))
-		var block := architecture("housing_block",Vector3(x,0,z))
-		block.rotation.y = PI*.5 if x<0 else -PI*.5
-		block.scale=Vector3(.78,.70+.14*(i%4),.62)
+	# 两排居民楼移到街坊内部。后巷连通交叉街，前排的封闭店屋框出目的地。
+	for i in 14:
+		var side := -1 if i%2==0 else 1
+		var at := Vector3(side*34,0,52-floori(i/2.0)*15.7)
+		var scale_y := .68+.13*(i%4)
+		var block := architecture("housing_block",at)
+		block.rotation.y = -side*PI*.5
+		block.scale = Vector3(1.03,scale_y,.84)
+		collider(at+Vector3.UP*6.6*scale_y,Vector3(6.72,13.2*scale_y,12.36))
+	for spot in [Vector2(-19,45),Vector2(19,43),Vector2(-18,35),Vector2(19,33),
+			Vector2(-16,6),Vector2(18,5),Vector2(-16,-19),Vector2(17,-20),
+			Vector2(-14,-34),Vector2(14,-35),Vector2(-8,-44),Vector2(6,-44)]:
+		var at := Vector3(spot.x,0,spot.y)
+		var house := architecture("lane_house",at)
+		house.rotation.y = PI*.5 if spot.x<0 else -PI*.5
+		collider(at+Vector3.UP*3.16,Vector3(6.4,6.32,8.24))
+	for spot in [Vector2(-5.5,33),Vector2(5.6,8),Vector2(-5.8,-14),Vector2(6,-25)]:
+		var at := Vector3(spot.x,0,spot.y)
+		prop("van",at)
+		collider(at+Vector3.UP*.77,Vector3(1.95,1.54,3.75))
 	for i in range(17):
 		var x := -87.0+float(i%9)*21.0
-		var z := -113.0 if i<9 else 83.0
+		var z := -62.0 if i<9 else 71.0
 		var block := architecture("housing_block",Vector3(x,0,z))
 		block.scale=Vector3(1.38,1.06+float((i*7)%6)*.17,1.24)
 		block.rotation.y=PI if i>=9 else .08*(i%3-1)
-	architecture("water_tower",Vector3(-36,0,-91))
+	architecture("water_tower",Vector3(-28,0,-45))
 	architecture("water_tower",Vector3(36,0,78)).scale=Vector3(.73,.92,.73)
-	for i in range(7):
-		architecture("utility_span",Vector3(-10.7,0,53.0-i*21.0))
-		collider(Vector3(-10.7,3.75,53.0-i*21.0),Vector3(.30,7.5,.30))
+	for i in range(5):
+		architecture("utility_span",Vector3(-7.45,0,53.0-i*21.0))
+		collider(Vector3(-7.45,3.75,53.0-i*21.0),Vector3(.30,7.5,.30))
 	dress_streets()
 	batch_static_props()
 	setup_navigation()
 
 func dress_streets() -> void:
 	for i in 24:
-		var z := 56.0 - i*6.1
+		var z := 56.0 - i*4.2
 		var side := -1.0 if i%2==0 else 1.0
-		var tree := architecture("dead_tree" if i%5==0 else "poplar",Vector3(side*(11.6+(i%3)*1.3),0,z))
+		var tree := architecture("dead_tree" if i%5==0 else "poplar",Vector3(side*(7.3+(i%3)*.42),0,z))
 		tree.rotation.y = i*1.76
 		tree.scale = Vector3.ONE*(.71+.13*(i%4))
 		if i%3==0:
@@ -123,7 +136,7 @@ func dress_streets() -> void:
 			prop("hydrant",c+Vector3(3.9,0,7.2))
 		for stripe in range(4):
 			box(c+Vector3(-5+stripe*3,.037,9.7),Vector3(.08,.012,3.3),"#a39d82")
-	for z in [-25.0,21.0,35.0]:
+	for z in [-23.5,1.5,27.0]:
 		for stripe in range(6):
 			box(Vector3(-4.9+stripe*1.9,.042,z),Vector3(.88,.012,2.3),"#a6a48e")
 	for i in range(11):
@@ -133,7 +146,7 @@ func dress_streets() -> void:
 		pool.mesh=sheet
 		pool.material_override=wet_surface
 		pool.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		pool.position=Vector3((-1.0 if i%2==0 else 1.0)*(2.5+i%3),.037,52.0-i*13)
+		pool.position=Vector3((-1.0 if i%2==0 else 1.0)*(2.5+i%3),.037,54.0-i*9.6)
 		pool.rotation.y=i*.69
 		add_child(pool)
 	prop("waymark",BASE+Vector3(8.0,0,7.0))
@@ -259,7 +272,7 @@ func architecture(id: String, at: Vector3) -> Node3D:
 		for node: MeshInstance3D in mesh_nodes(far):
 			node.visibility_range_begin=51.8
 			node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	if id in ["housing_block","poplar","dead_tree","thicket","utility_span","gutter_debris"]:
+	if id in ["lane_house","housing_block","poplar","dead_tree","thicket","utility_span","gutter_debris"]:
 		static_props.append(model)
 	return model
 
@@ -354,7 +367,7 @@ func collider(at: Vector3, extent: Vector3, obstacle := true) -> void:
 		solids.append(Rect2(Vector2(at.x-extent.x*.5,at.z-extent.z*.5),Vector2(extent.x,extent.z)).grow(.76))
 
 func setup_navigation() -> void:
-	navigation.region = Rect2i(-53,-99,107,165)
+	navigation.region = Rect2i(-39,-49,79,109)
 	navigation.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	navigation.update()
 	for rect in solids:

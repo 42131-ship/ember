@@ -14,6 +14,7 @@ const CHAPTERS := ["让加油站重新亮灯", "找回失联频段", "接最后�
 const RECORDS := [
 	["超市", "诊所"], ["公寓", "便利店", "路障"], ["超市", "公寓", "诊所", "路障"]
 ]
+const SIGNS := {"超市":"兴隆百货","公寓":"梧桐里","便利店":"二十四时便利","诊所":"康宁社区卫生站","路障":"城南公路养护站","加油站":"城南油站"}
 const NOTES := [
 	["配给单", "急救箱钥匙"], ["值守名册", "接收机芯", "线圈"], ["水箱封条", "楼顶频率表", "冷链标签", "通行呼号"]
 ]
@@ -83,7 +84,7 @@ func patrol_count() -> int:
 func needed() -> String:
 	for index in RECORDS[watch].size():
 		if not papers.has(str(watch) + ":" + str(index)):
-			return "%s · 寻找%s" % [RECORDS[watch][index], NOTES[watch][index]]
+			return "%s · 寻找%s" % [SIGNS[RECORDS[watch][index]], NOTES[watch][index]]
 	return "返回加油站，在电台提交记录"
 
 func ready_to_report() -> bool:

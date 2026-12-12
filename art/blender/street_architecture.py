@@ -313,6 +313,24 @@ def gas_station(m):
         for k in range(6):
             m.panel(x,.58+k*.035,-7.45,.51,.63,"Foliage",(0,0,1,1),yaw=k*1.13)
 
+def lane_house(m):
+    # 封闭的沿街住房。低檐遮住远处空地，卷帘和晾晒与任务建筑的开门入口区分开。
+    m.box(0,3.16,0,8.2,6.32,6.3,"Brick",.87)
+    m.box(0,1.36,3.18,8.3,2.72,.11,"Stucco",.89)
+    for x in (-1.98,1.98):
+        m.box(x,1.22,3.26,3.54,2.42,.18,"Soot")
+        m.box(x,1.22,3.38,3.28,2.30,.08,"Shutter",.78)
+        m.box(x,2.57,3.48,3.68,.24,.44,"Oxide")
+        window(m,x,4.47,3.18,1.61,1.49)
+    m.box(0,2.96,3.61,8.47,.15,1.08,"Board",.86)
+    balcony(m,-1.97,3.63,3.28,2.8)
+    m.cable((-3.23,4.62,4.04),(-.72,4.62,4.04),.13)
+    m.panel(-2.16,4.20,4.06,.75,.75,"Canvas",(0,0,1,1),lean=.08)
+    ac(m,3.24,3.81,3.49)
+    pipe(m,-3.87,3.31,6.37)
+    notices(m,.11,1.55,3.25,0,.29,.49)
+    parapet(m,8.2,6.3,6.32)
+
 def background_block(m):
     # 远景仍有真实窗洞轮廓，使用顶点色将全部表面合并为一个绘制批次。
     m.skyline=True
@@ -380,7 +398,7 @@ builders=[("oil_station",gas_station),("department_store",lambda m:fit_shop(m,1)
           ("walkup",lambda m:fit_shop(m,2)),("corner_store",lambda m:fit_shop(m,3)),
           ("health_station",lambda m:fit_shop(m,4)),("road_depot",lambda m:fit_shop(m,5)),
           ("housing_block",background_block),("gutter_debris",borough_fittings),
-          ("utility_span",street_wires),("water_tower",water_tower)]
+          ("utility_span",street_wires),("water_tower",water_tower),("lane_house",lane_house)]
 for k,(name,builder) in enumerate(builders):
     batch=Batch(311+k);builder(batch);model=batch.object(name)
     export_nodes(name,[model],((k%3)*23,(k//3)*24))
