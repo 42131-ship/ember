@@ -71,11 +71,15 @@ func test() -> void:
 	game.choose("throw")
 	verify(game.state.items.size()==1,"抛出物品会消耗库存")
 	var enemy=game.enemies[0]
+	# 选择无遮拦的空街复测命中，不依赖周目里第一位街坊的随机出生位置。
+	enemy.position=Vector3(0,0,22)
+	enemy.set_physics_process(false)
 	game.survivor.position=enemy.position+Vector3(0,0,6)
 	game.survivor.yaw.rotation.y=0
 	game.survivor.pitch.rotation.x=-.1
 	game.state.arms.append(5)
 	game.state.weapon=5
+	game.state.bag[4]=3
 	game.set_weapon()
 	await frames(3)
 	var rounds := int(game.state.bag[4])

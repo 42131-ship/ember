@@ -5,11 +5,14 @@ const FACADES := ["oil_station","department_store","walkup","corner_store","heal
 const BASE := Vector3(0, 0, 43)
 const NAMES := ["加油站", "超市", "公寓", "便利店", "诊所", "路障"]
 const CENTERS := [BASE, Vector3(-16,0,17), Vector3(17,0,15), Vector3(-17,0,-8), Vector3(16,0,-10), Vector3(0,0,-33)]
-const CACHE_NAMES := ["交接柜", "寄存箱", "封存件", "抽屉", "储物柜", "货架"]
-const CRATES := ["food_crate", "med_case", "tool_chest", "supply_box", "radio_case"]
+const Quarter = preload("res://game/quarter.gd")
+var quarter := Quarter.new()
+var weather := preload("res://game/weather.gd").new()
 const SCENES := "res://assets/district/"
 var points: Array[Dictionary] = []
 var solids: Array[Rect2] = []
+const LOADING_DOOR := Vector3(4,0,-5.5)
+var market_chime: Node3D
 var navigation := AStarGrid2D.new()
 var materials: Dictionary = {}
 var prefabs: Dictionary = {}
@@ -23,6 +26,10 @@ var door_location := BASE + Vector3(5.5,0,-4.0)
 var spot_lights: Array[OmniLight3D] = []
 var static_props: Array[Node3D] = []
 var box_meshes: Dictionary = {}
+var detail_nodes: Array[Node3D]=[]
+var batch_nodes: Array[Node3D]=[]
+var last_viewer:=Vector3.INF
+var economy:=false
 
 func _ready() -> void:
 	sky = Environment.new()
@@ -39,6 +46,9 @@ func _ready() -> void:
 	sky.ambient_light_color=Color("#aabac9")
 	sky.fog_enabled=true
 	sky.fog_density=.009
+	sky.adjustment_enabled=true
+	sky.adjustment_contrast=1.12
+	sky.adjustment_saturation=.84
 	sky.fog_sky_affect=.12
 	var world := WorldEnvironment.new()
 	world.environment = sky
@@ -48,7 +58,7 @@ func _ready() -> void:
 	sun.light_color = Color("#f2e2cb")
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 32
+	sun.directional_shadow_max_distance = 23
 	add_child(sun)
 	set_time(0)
 	box(Vector3(0,-0.28,5), Vector3(85,0.56,117),"#676b5b",true, false)
@@ -86,9 +96,11 @@ func _ready() -> void:
 		block.rotation.y = -side*PI*.5
 		block.scale = Vector3(1.03,scale_y,.84)
 		collider(at+Vector3.UP*6.6*scale_y,Vector3(6.72,13.2*scale_y,12.36))
-	for spot in [Vector2(-19,45),Vector2(19,43),Vector2(-18,35),Vector2(19,33),
-			Vector2(-16,6),Vector2(18,5),Vector2(-16,-19),Vector2(17,-20),
-			Vector2(-14,-34),Vector2(14,-35),Vector2(-8,-44),Vector2(6,-44)]:
+	quarter.build(self)
+	add_child(weather)
+	for source in quarter.drips:
+		weather.add_drip(source)
+	for spot in [Vector2(-16,5.4),Vector2(-16,-19),Vector2(-8,-44),Vector2(6,-44)]:
 		var at := Vector3(spot.x,0,spot.y)
 		var house := architecture("lane_house",at)
 		house.rotation.y = PI*.5 if spot.x<0 else -PI*.5
@@ -111,6 +123,7 @@ func _ready() -> void:
 	dress_streets()
 	batch_static_props()
 	setup_navigation()
+	update_visibility(BASE,true)
 
 func dress_streets() -> void:
 	for i in 24:
@@ -126,8 +139,6 @@ func dress_streets() -> void:
 	for i in range(1,6):
 		var c: Vector3=CENTERS[i]
 		architecture("thicket",c+Vector3(-7.4,0,4))
-		prop("pallet",c+Vector3(5.5,0,3.3))
-		prop("parcel_stack",c+Vector3(5.5,.17,3.3))
 		architecture("gutter_debris",c+Vector3(4.7,0,8.7))
 		prop("waymark",c+Vector3(-7.4,0,10.5))
 		if i==1 or i==3:
@@ -160,11 +171,27 @@ func set_time(fraction: float) -> void:
 	atmosphere.set_shader_parameter("night",night)
 	atmosphere.set_shader_parameter("amber",dusk)
 	sky.fog_light_color=Color("#92a2aa").lerp(Color("#a49987"),dusk*.65).lerp(Color("#354656"),night)
-	sky.fog_density=lerpf(.008,.016,night)
-	sky.ambient_light_energy=lerpf(.55,.35,night)
+	var rain := weather.rain
+	var haze := weather.haze
+	var indoors:=weather.inside
+	sky.fog_density=(lerpf(.010,.017,night)+haze*.019+rain*.004)*(.62 if indoors else 1.0)
+	if indoors:
+		sky.fog_light_color=sky.fog_light_color.lerp(Color("#2a5455"),.67)
+		sky.fog_density+=.011
+	atmosphere.set_shader_parameter("rain",rain)
+	atmosphere.set_shader_parameter("haze",haze)
+	wet_surface.set_shader_parameter("rain",rain)
+	wet_surface.set_shader_parameter("night",night)
+	sky.fog_sky_affect=.36+haze*.45
+	sky.ambient_light_energy=lerpf(.56,.238,night)-rain*.055
+	if indoors:
+		sky.ambient_light_energy*=.72
 	sun.light_color=Color("#f1ddc0").lerp(Color("#ffc58b"),dusk*.78).lerp(Color("#a1bacd"),night)
-	sun.light_energy=lerpf(1.08,.20,night)
+	sun.light_energy=lerpf(.66,.115,night)*(1.0-rain*.44-haze*.16)
+	if indoors:
+		sun.light_energy*=.66
 	sun.rotation_degrees=Vector3(lerpf(-37,-14,maxf(dusk,night)),-42,0)
+	sun.shadow_enabled=not economy and night<.98
 	for light in spot_lights:
 		light.visible = night > .35
 
@@ -172,11 +199,15 @@ func build_base() -> void:
 	box(BASE+Vector3(0,.035,0),Vector3(18,.065,16),"#858779")
 	architecture("oil_station",BASE)
 	collider(BASE+Vector3(-1.05,1.72,-10.95),Vector3(11.2,3.44,5.75))
+	# 木板比营业室外墙凸出 0.44 米，需要同时拦住玩家和镜头。
+	for board_x in [-4.82,-1.75,2.62]:
+		collider(BASE+Vector3(board_x,1.71,-7.83),Vector3(2.26,1.51,.47),false)
 	for x in [-6.0,6.0]:
 		for z in [-4.5,4.5]:
 			collider(BASE+Vector3(x,2.65,z),Vector3(.36,5.3,.36))
 	for x in [-3.8,3.8]:
 		collider(BASE+Vector3(x,.85,1.1),Vector3(.84,1.7,.68))
+	loading_sign(BASE+Vector3(-4.8,2.53,-7.84),"←  百货出口",0)
 	prop("generator",BASE+Vector3(-2.1,0,-3.7))
 	prop("antenna",BASE+Vector3(-2.9,0,-3.75))
 	prop("van",BASE+Vector3(-8.9,0,2.6))
@@ -199,55 +230,78 @@ func build_base() -> void:
 	for x in [-2.26,2.26]:
 		collider(door_location+Vector3(x,1.11,-1.5),Vector3(.18,2.22,3.15))
 	collider(door_location+Vector3(0,1.11,-3),Vector3(4.63,2.22,.2))
-	prop("med_case",door_location+Vector3(.65,0,-2.1))
 	point("door","储藏间门",door_location,0)
-	point("cache","应急药箱",door_location+Vector3(.65,0,-2.1),0,"加油站/0",1)
 	beacon(BASE+Vector3(0,3.9,0))
 
 func build_site(i: int) -> void:
 	var c: Vector3 = CENTERS[i]
 	architecture(FACADES[i],c)
 	var height: float=[0,6.64,12.25,3.5,6.75,4.15][i]
-	collider(c+Vector3(0,height*.5,-5.5),Vector3(13.5,height,.32))
+	if i==1:
+		collider(c+Vector3(-2.175,height*.5,-5.5),Vector3(9.15,height,.32))
+		collider(c+Vector3(6.175,height*.5,-5.5),Vector3(1.15,height,.32))
+		collider(c+Vector3(4,(height+2.55)*.5,-5.5),Vector3(3.2,height-2.55,.32))
+		market_chime = architecture("tin_chime",c+LOADING_DOOR+Vector3.UP*1.54)
+		point("chime","卸货门的铁罐绳",c+LOADING_DOOR,1)
+		loading_sign(c+Vector3(6.50,1.78,5.83),"卸货  →",0)
+		loading_sign(c+Vector3(6.99,1.81,-2.4),"卸货口  →",PI*.5)
+		loading_sign(c+Vector3(4,2.32,-5.89),"卸  货",PI)
+	else:
+		collider(c+Vector3(0,height*.5,-5.5),Vector3(13.5,height,.32))
 	for side in [-1.0,1.0]:
 		collider(c+Vector3(side*6.75,height*.5,0),Vector3(.32,height,11))
 		collider(c+Vector3(side*4.85,1.0,5.35),Vector3(3.85,2,.28))
 	collider(c+Vector3(0,2.92,5.35),Vector3(13.5,.85,.40))
 	if i==1:
-		collider(c+Vector3(-1.85,.84,-1.37),Vector3(.73,1.68,2.97))
+		collider(c+Vector3(-1.85,.84,-.87),Vector3(.73,1.68,2.02))
 		collider(c+Vector3(4.69,.76,2.21),Vector3(.73,1.52,1.80))
 	for x in [-3.4,3.4]:
-		if i==1 or i==4:
+		if i in [1,3,4] or (i==2 and x<0):
 			var worklight:=OmniLight3D.new()
 			worklight.position=c+Vector3(x,2.68,-3.5)
 			worklight.light_color=Color("#e9b990") if i==1 else Color("#afc4cb")
-			worklight.light_energy=1.23
+			worklight.light_energy=1.16
+			if i==3:
+				worklight.position=c+Vector3(x*.78,2.43,1.39)
+				worklight.light_energy=.85 if x>0 else .47
+				worklight.light_color=Color("#91c2b5") if x>0 else Color("#bd7852")
+			if i==2:
+				worklight.position=c+Vector3(.7,5.64,-1.99)
+				worklight.light_energy=1.25
+				worklight.light_color=Color("#efc08e")
 			worklight.omni_range=5.7
 			worklight.distance_fade_enabled=true
 			worklight.distance_fade_begin=23.0
 			worklight.distance_fade_length=9.0
 			add_child(worklight)
 	prop("bench",c+Vector3(5,0,7.3))
-	prop("shelf",c+Vector3(-4.7,0,-4.2))
 	prop("drum",c+Vector3(6,0,7.6))
 	if i==5:
 		prop("barrier",c+Vector3(3.4,0,8.2))
 		prop("van",c+Vector3(-8.5,0,4.7))
-	var offsets := [Vector3(-3,0,1),Vector3(3,0,.5),Vector3(0,0,-3.4),
-		Vector3(-4.5,0,-2.5),Vector3(4.6,0,-2.8),Vector3(4.5,0,7.3)]
-	for k in offsets.size():
-		var category := (i + k - 1) % 5
-		var p: Vector3 = c + offsets[k]
-		var crate := prop(str(CRATES[category]),p)
-		collider(p+Vector3(0,.33,0),Vector3(.84,.66,.58))
-		var id := str(NAMES[i]) + "/" + str(k)
-		point("cache",str(CACHE_NAMES[k]),p,i,id,category)
-		points[-1]["model"] = crate
 	point("event","街区动静",c+Vector3(-4.8,0,8),i,"event/" + str(i))
 	prop("radio_case",c+Vector3(-4.8,0,8))
 	point("dispatch","巡查呼叫",c+Vector3(2.8,0,8.8),i,"signal/" + str(i))
 	prop("antenna",c+Vector3(2.8,0,8.8))
 	beacon(c+Vector3(0,2.2,4.3))
+
+func loading_sign(at: Vector3, wording: String, yaw: float) -> void:
+	var signboard := MeshInstance3D.new()
+	var plate := BoxMesh.new()
+	plate.size = Vector3(1.48,.44,.05)
+	plate.material = Art.finish("Enamel")
+	signboard.mesh = plate
+	signboard.position = at
+	signboard.rotation.y = yaw
+	add_child(signboard)
+	var label := Label3D.new()
+	label.text = wording
+	label.font_size = 45
+	label.pixel_size = .0048
+	label.outline_size = 3
+	label.modulate = Color("#f4db9e")
+	label.position.z = .032
+	signboard.add_child(label)
 
 func beacon(at: Vector3) -> void:
 	var light := OmniLight3D.new()
@@ -263,16 +317,25 @@ func architecture(id: String, at: Vector3) -> Node3D:
 	var model:=Art.instance(id)
 	model.position=at
 	add_child(model)
+	if id.begins_with("room_") or id.begins_with("placard_"):
+		model.set_meta("range",19.0)
+		detail_nodes.append(model)
+		for node:MeshInstance3D in mesh_nodes(model):
+			node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if id.begins_with("courtyard_"):
+		model.set_meta("range",49.0)
 	if id in FACADES:
 		var far:=Art.instance(id+"_far")
 		far.position=at
 		add_child(far)
 		for node: MeshInstance3D in mesh_nodes(model):
-			node.visibility_range_end=52.0
+			node.visibility_range_end=31.0
 		for node: MeshInstance3D in mesh_nodes(far):
-			node.visibility_range_begin=51.8
+			node.visibility_range_begin=30.95
 			node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if id in ["lane_house","housing_block","poplar","dead_tree","thicket","utility_span","gutter_debris"]:
+		if id in ["thicket","gutter_debris","poplar","dead_tree"]:
+			model.set_meta("range",42.0)
 		static_props.append(model)
 	return model
 
@@ -284,19 +347,42 @@ func prop(id: String, at: Vector3) -> Node3D:
 	model.position = at
 	add_child(model)
 	if id in ["lamp","bollard","grass","pallet","parcel_stack","waymark","cart","hydrant","bench","shelf","drum"]:
+		model.set_meta("range",36.0)
 		static_props.append(model)
 	return model
 
 func batch_static_props() -> void:
 	# 装饰物最终的位置和旋转都已确定。交互容器继续使用原节点。
 	var groups := {}
+	var ranges:={}
+	var merge:={}
 	for model in static_props:
+		var range_m:float=model.get_meta("range",0.0)
+		if range_m==19.0:
+			detail_nodes.erase(model)
 		for part: MeshInstance3D in mesh_nodes(model):
 			var mesh:=part.mesh
 			if not mesh:
 				continue
 			var transform_local:=global_transform.affine_inverse()*part.global_transform
-			var key:=Vector2i(floori(transform_local.origin.x/60.0),floori(transform_local.origin.z/60.0))
+			var cell_size:=19.0 if range_m>0 else 60.0
+			var key:=Vector2i(floori((transform_local.origin.x+6.0)/cell_size),floori((transform_local.origin.z+6.0)/cell_size))
+			if range_m==19.0 and mesh is ArrayMesh:
+				# 同街口的碎纸、招牌和室内陈设按材质合并。静态顶点不再为每件道具提交一遍。
+				if not merge.has(key):
+					merge[key]={}
+				for i in mesh.get_surface_count():
+					var material:=mesh.surface_get_material(i)
+					if not material:
+						continue
+					if not merge[key].has(material):
+						var tool:=SurfaceTool.new()
+						tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+						tool.set_material(material)
+						merge[key][material]=tool
+					merge[key][material].append_from(mesh,i,transform_local)
+				continue
+			ranges[mesh]=range_m
 			if not groups.has(mesh):
 				groups[mesh]={}
 			if not groups[mesh].has(key):
@@ -305,6 +391,15 @@ func batch_static_props() -> void:
 		remove_child(model)
 		model.queue_free()
 	static_props.clear()
+	for key:Vector2i in merge:
+		var shape:=ArrayMesh.new()
+		for material in merge[key]:
+			merge[key][material].commit(shape)
+		var combined:=MeshInstance3D.new()
+		combined.mesh=shape
+		combined.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		track_batch(combined,key,20.0)
+		add_child(combined)
 	for mesh: Mesh in groups:
 		for key in groups[mesh]:
 			var transforms: Array=groups[mesh][key]
@@ -316,9 +411,37 @@ func batch_static_props() -> void:
 				batch.set_instance_transform(i,transforms[i])
 			var draw:=MultiMeshInstance3D.new()
 			draw.multimesh=batch
-			if mesh is BoxMesh:
+			if mesh is BoxMesh or ranges[mesh]>0:
 				draw.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if ranges[mesh]>0:
+				track_batch(draw,key,ranges[mesh])
 			add_child(draw)
+
+func track_batch(node:Node3D, key:Vector2i, limit:float) -> void:
+	node.set_meta("rect",Rect2(Vector2(key)*19.0-Vector2(6,6),Vector2(19,19)))
+	node.set_meta("limit",limit)
+	batch_nodes.append(node)
+
+func update_visibility(at:Vector3,force:=false) -> void:
+	if not force and last_viewer.distance_squared_to(at)<2.25:
+		return
+	last_viewer=at
+	var viewer:=Vector2(at.x,at.z)
+	for model in detail_nodes:
+		# 交互状态由游戏层决定，距离只影响网格，不改动物品是否已经被拿走。
+		var nearby:=at.distance_squared_to(model.position)<(110.0 if economy else 256.0)
+		if nearby!=bool(model.get_meta("shown",true)):
+			model.set_meta("shown",nearby)
+			for part in mesh_nodes(model):
+				if part!=model:
+					part.visible=nearby
+	for model in batch_nodes:
+		var area:Rect2=model.get_meta("rect")
+		var limit:float=model.get_meta("limit")
+		if economy and limit<40:
+			limit*=.67
+		model.visible=area.grow(limit).has_point(viewer)
+
 
 func mesh_nodes(model: Node3D) -> Array:
 	var parts:=model.find_children("*","MeshInstance3D",true,false)
@@ -357,14 +480,15 @@ func add_collider(body: CollisionObject3D, extent: Vector3) -> void:
 	collision.shape = shape
 	body.add_child(collision)
 
-func collider(at: Vector3, extent: Vector3, obstacle := true) -> void:
+func collider(at: Vector3, extent: Vector3, obstacle := true) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.position = at
 	add_child(body)
 	add_collider(body,extent)
 	if obstacle and at.y - extent.y*.5 < 1.6:
 		# 同时计入胶囊半径和半格宽度，保证夹在两列格点间的薄墙也能阻路。
-		solids.append(Rect2(Vector2(at.x-extent.x*.5,at.z-extent.z*.5),Vector2(extent.x,extent.z)).grow(.76))
+		solids.append(Rect2(Vector2(at.x-extent.x*.5,at.z-extent.z*.5),Vector2(extent.x,extent.z)).grow(.49))
+	return body
 
 func setup_navigation() -> void:
 	navigation.region = Rect2i(-39,-49,79,109)
@@ -376,7 +500,13 @@ func setup_navigation() -> void:
 				if navigation.region.has_point(Vector2i(x,z)):
 					navigation.set_point_solid(Vector2i(x,z))
 
+func clear_line(from: Vector3, to: Vector3, height:=1.17) -> bool:
+	var ray := PhysicsRayQueryParameters3D.create(from+Vector3.UP*height,to+Vector3.UP*height,1)
+	return get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
+
 func route(from: Vector3, to: Vector3) -> Vector3:
+	if to.y>2.8:
+		to=CENTERS[2]+Quarter.FLOOR_PORTAL
 	var a := walkable_cell(from)
 	var b := walkable_cell(to)
 	if not navigation.region.has_point(a) or not navigation.region.has_point(b) or a==b:

@@ -3,6 +3,7 @@ extends CharacterBody3D
 const HOME_LINE := -3.0
 const DOOR_X := 0.0
 
+var simple_mesh:=true
 var target: CharacterBody3D
 var hit_player: Callable
 var active := true
@@ -23,6 +24,8 @@ func _ready() -> void:
 	collider.shape = capsule
 	collider.position.y = 0.79
 	add_child(collider)
+	if not simple_mesh:
+		return
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(0.45, 1.20, 0.37)
 	var material := StandardMaterial3D.new()

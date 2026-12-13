@@ -10,6 +10,16 @@ const Audio = preload("res://game/field_audio.gd")
 const ActorPose = preload("res://game/actor_pose.gd")
 
 var state := State.new()
+var atlas:=preload("res://game/field_atlas.gd").new()
+var recon:=preload("res://game/street_recon.gd").new()
+var map_floor:=0
+var map_origin:="field"
+var relief:=0.0
+var pressure:=false
+var population_shift:=-1
+var retiring:=[]
+var stress:=0.0
+var knock_wait:=0.0
 var district := District.new()
 var survivor := Survivor.new()
 var ui := UI.new()
@@ -20,17 +30,23 @@ var player_pose: ActorPose
 var buddy_pose: ActorPose
 var guest_pose := ActorPose.new()
 var held := Node3D.new()
-var handlight := OmniLight3D.new()
+var handlight := SpotLight3D.new()
+var bounce:=OmniLight3D.new()
 var title_camera := Camera3D.new()
 var page := "title"
 var roster_origin := "pause"
 var has_save := false
 var started := false
 var item_slot := -1
+var quick_item:=false
 var loss_message := ""
 var focus: Dictionary = {}
 var search_point: Dictionary = {}
 var search_time := 0.0
+var search_elapsed := 0.0
+var search_quiet := false
+var swap_point: Dictionary = {}
+var previous_field_position := Vector3.ZERO
 var chosen_event: Dictionary = {}
 var pending: Array[StringName] = []
 var attack_wait := 0.0
@@ -52,19 +68,31 @@ var last_dispatch := -1
 
 func _ready() -> void:
 	add_child(district)
+	survivor.real_model=true
 	survivor.position = District.BASE
 	add_child(survivor)
 	add_child(buddy)
 	add_child(guest)
+	add_child(recon)
+	ui.rings.atlas=atlas
 	guest.add_child(guest_pose)
-	guest_pose.dress(load(District.SCENES+"mechanic.glb"))
+	guest_pose.dress("mechanic")
+	guest_pose.fade_near_camera(true)
 	guest.hide()
 	survivor.model.add_child(held)
 	handlight.position = Vector3(0,1.7,-1)
 	handlight.light_color = Color("#ffe1a7")
-	handlight.omni_range = 9.5
+	handlight.spot_range=9.5
+	handlight.spot_angle=33
+	handlight.spot_angle_attenuation=1.22
+	handlight.spot_attenuation=.77
 	handlight.light_energy = 1.8
-	survivor.add_child(handlight)
+	survivor.pitch.add_child(handlight)
+	bounce.light_color=Color("#d5e4d8")
+	bounce.omni_range=2.37
+	bounce.omni_attenuation=1.12
+	bounce.position=Vector3(.12,1.01,1.15)
+	survivor.yaw.add_child(bounce)
 	handlight.hide()
 	add_child(audio)
 	add_child(ui)
@@ -78,7 +106,19 @@ func _ready() -> void:
 	has_save = state.restore()
 	open_menu("title")
 
+func apply_detail(low:bool) -> void:
+	district.economy=low
+	district.weather.effects_on=not low
+	district.sun.shadow_enabled=not low
+	district.update_visibility(survivor.position,true)
+	if OS.has_feature("mobile"):
+		get_viewport().scaling_3d_scale=.72 if low else .90
+		Engine.max_fps=30 if low else 60
+
 func open_menu(next: String) -> void:
+	if next=="map" and page in ["field","pause"]:
+		map_floor=atlas.storey(survivor.position)
+		map_origin=page
 	if next=="roster" and page in ["pause","base"]:
 		roster_origin = page
 	page = next
@@ -96,6 +136,7 @@ func open_menu(next: String) -> void:
 func field() -> void:
 	if page=="base":
 		state.load_ammo()
+	previous_field_position = survivor.position
 	page = "field"
 	title_camera.current = false
 	(survivor.arm.get_child(0) as Camera3D).current = true
@@ -126,9 +167,31 @@ func start_run(fresh: bool, seed_override := 0) -> void:
 	if not state.events.has("compact_streets"):
 		state.position = District.BASE
 		state.events["compact_streets"] = true
+	if not state.events.has("shop_interiors"):
+		if not fresh:
+			state.position=District.BASE
+		state.events["shop_interiors"]=true
 	started = true
+	district.quarter.arrange(state)
+	atlas.setup(state)
+	recon.setup(self)
+	relief=float(state.events.get("relief",0.0))
+	pressure=false
+	stress=float(state.events.get("stress",0.0))
 	survivor.position = state.position
 	survivor.yaw.rotation.y = state.angle
+	survivor.pitch.rotation.x=float(state.events.get("pitch",-.115))
+	survivor.focus_weight=0
+	survivor.follow_wait=0
+	survivor.corner_side=0
+	survivor.close_view=bool(state.events.get("view_b",false))
+	apply_detail(bool(state.events.get("economy",false)))
+	survivor.shoulder_side=int(state.events.get("side",1))
+	survivor.sensitivity=float(state.events.get("sens",1.0))
+	survivor.focus_sensitivity=float(state.events.get("fine",.65))
+	survivor.pitch.position.x=survivor.shoulder_side*(.735 if survivor.close_view else .86)
+	survivor.arm.spring_length=1.95 if survivor.close_view else 2.15
+	survivor.model.rotation.y=state.angle
 	survivor.velocity = Vector3.ZERO
 	survivor.dodge_time = 0
 	survivor.dodge_cooldown = 0
@@ -137,15 +200,21 @@ func start_run(fresh: bool, seed_override := 0) -> void:
 	status_time = 0
 	last_dispatch = -1
 	guest.visible = bool(state.events.get("carrying_passenger",false))
-	guest.position = survivor.position+Vector3(1.3,0,1)
-	buddy.position = survivor.position+Vector3(-1.3,0,1.35)
+	var rally:Vector3=survivor.position if survivor.position.y<2 else District.CENTERS[2]+District.Quarter.FLOOR_PORTAL
+	guest.position = state.events.get("guest_position",rally+Vector3(1.3,0,1))
+	buddy.position = state.events.get("buddy_position",rally+Vector3(-1.3,0,1.35))
+	buddy_wait=0
+	guest_wait=0
 	audio.muted = bool(state.events.get("silent",false))
 	district.door_open = bool(state.events.get("door_open",false))
 	district.door_animation.play("DoorSwing")
 	district.door_animation.seek(district.door_animation.current_animation_length if district.door_open else 0.0,true)
 	district.door_animation.pause()
-	district.set_time(state.clock/state.watch_seconds())
+	refresh_weather()
+	district.market_chime.visible = not state.events.has("market_chime")
 	refresh_models()
+	district.update_visibility(survivor.position,true)
+	atlas.observe(self,0,true)
 	populate()
 	mark_caches()
 	if not state.ending.is_empty():
@@ -161,6 +230,21 @@ func checkpoint() -> void:
 		return
 	state.position = survivor.position
 	state.angle = survivor.yaw.rotation.y
+	if population_shift==state.watch:
+		var population:={}
+		for enemy in enemies:
+			if enemy.active and not enemy.is_queued_for_deletion():
+				population[enemy.tag]=enemy.snapshot()
+		state.events.population={"shift":state.watch,"list":population}
+	state.events.relief=relief
+	state.events.stress=stress
+	state.events.pitch=survivor.pitch.rotation.x
+	state.events.view_b=survivor.close_view
+	state.events.side=survivor.shoulder_side
+	state.events.sens=survivor.sensitivity
+	state.events.fine=survivor.focus_sensitivity
+	state.events.buddy_position=buddy.position
+	state.events.guest_position=guest.position
 	var error := state.save()
 	if error==OK:
 		has_save = true
@@ -168,6 +252,8 @@ func checkpoint() -> void:
 		notice("存档写入失败：" + error_string(error))
 
 func _notification(what: int) -> void:
+	if what==NOTIFICATION_PREDELETE and is_instance_valid(audio) and audio.is_inside_tree():
+		audio.stop_all()
 	if what==NOTIFICATION_WM_GO_BACK_REQUEST:
 		if page=="title":
 			get_tree().quit()
@@ -192,17 +278,51 @@ func choose(id: String) -> void:
 				open_menu("confirm")
 			else:
 				start_run(true)
+		"wrap_chime","drop_chime":
+			if page=="chime" and not state.events.has("market_chime"):
+				if id=="wrap_chime" and not state.items.has(0):
+					return
+				field()
+				clear_market_chime(id=="wrap_chime")
 		"begin": start_run(true)
 		"continue": start_run(false)
 		"title_save":
 			checkpoint()
 			started = false
 			open_menu("title")
-		"title","pause","pack","journal","roster","help","base":
+		"title","pause","pack","journal","roster","help","base","camera":
 			open_menu(bits[0])
+		"map": open_menu("map")
+		"floor":
+			map_floor=1-map_floor
+			open_menu("map")
+		"noise":
+			recon.observe_entry(bits[1])
+			if not recon.selection.is_empty():
+				open_menu("noise")
+		"scout": recon.request(bits[1])
+		"respond": recon.respond(bits[1])
 		"back":
 			open_menu("pause" if started else "title")
 		"field": field()
+		"quality":
+			apply_detail(not district.economy)
+			state.events.economy=district.economy
+			checkpoint()
+			open_menu("camera")
+		"view","side","sens","fine","reset_view":
+			match bits[0]:
+				"view": survivor.close_view=not survivor.close_view
+				"side": survivor.shoulder_side*=-1
+				"sens": survivor.sensitivity=clampf(survivor.sensitivity+float(bits[1]),.4,1.8)
+				"fine": survivor.focus_sensitivity=clampf(survivor.focus_sensitivity+float(bits[1]),.25,1.5)
+				"reset_view":
+					survivor.close_view=false
+					survivor.shoulder_side=1
+					survivor.sensitivity=1.0
+					survivor.focus_sensitivity=.65
+			checkpoint()
+			open_menu("camera")
 		"mute":
 			audio.muted = not audio.muted
 			state.events["silent"] = audio.muted
@@ -215,17 +335,28 @@ func choose(id: String) -> void:
 				set_weapon()
 				checkpoint()
 			open_menu("pack")
+		"pouch":
+			var slot:=int(bits[1])
+			if page=="field" and state.bleed<=0 and slot<state.events.pockets.size():
+				item_slot=state.events.pockets[slot]
+				quick_item=true
+				open_menu("item")
 		"item":
+			quick_item=false
 			item_slot = int(bits[1])
 			open_menu("item")
 		"use","throw":
 			if item_slot >= 0 and item_slot < state.items.size():
 				if id=="throw":
-					state.items.remove_at(item_slot)
+					state.remove_item(item_slot)
 					make_noise(survivor.position+survivor.forward()*8.0,15)
 					notice("落点的声音传开了。")
 				else:
+					state.position=survivor.position
 					var effect := state.use_tool(item_slot)
+					if effect.begins_with("拨弄"):
+						make_noise(survivor.position,13)
+						audio.play_at("tins",survivor.position)
 					if effect=="延缓追击":
 						for enemy in enemies:
 							if enemy.position.distance_to(survivor.position)<9:
@@ -235,7 +366,7 @@ func choose(id: String) -> void:
 			field()
 		"lead","buddy":
 			var index := int(bits[1])
-			if at_base() and bool(state.crew[index].alive):
+			if at_base() and not recon.busy() and bool(state.crew[index].alive) and not (state.watch==1 and int(state.events.get("sent_water",-1))==index):
 				if bits[0]=="lead":
 					var previous := state.leader
 					if buddy_index()==index:
@@ -243,10 +374,29 @@ func choose(id: String) -> void:
 					state.select_leader(index)
 				else:
 					state.events["buddy"]=index
+					state.events["alone"]=false
+					buddy.position=survivor.position+Vector3.LEFT
 				refresh_models()
 				checkpoint()
 			open_menu("roster")
-		"claim","rest","fortify","medbay","power","report":
+		"swap": swap_item(int(bits[1]))
+		"reserve": reserve_item(item_slot)
+		"pocket":
+			if state.switch_pocket(item_slot):
+				checkpoint()
+			open_menu("pack")
+		"ration":
+			state.events.ration_first=int(bits[1])
+			checkpoint()
+			open_menu("roster")
+		"retrieve":
+			var stored: Array=state.events.stow
+			var at:=int(bits[1])
+			if at_base() and at>=0 and at<stored.size() and state.carry(stored[at]):
+				stored.remove_at(at)
+				checkpoint()
+			open_menu("base")
+		"claim","rest","fortify","medbay","power","early","water","tune","report":
 			base_action(id)
 		"event": resolve_event(int(bits[1]))
 		"gate":
@@ -256,7 +406,6 @@ func choose(id: String) -> void:
 				state.events["gate/%d"%state.watch]=true
 				if opened and human:
 					state.trust+=1
-					state.stock[0]=int(state.stock[0])+2
 					state.crew[state.leader].memory="在夜里给陌生人开了门"
 				elif opened:
 					state.hp=maxi(12,state.hp-maxi(3,17-state.boards*4))
@@ -269,8 +418,32 @@ func choose(id: String) -> void:
 func base_action(id: String) -> void:
 	if not at_base():
 		return
+	if recon.busy() and id in ["early","report","water"]:
+		return
 	match id:
-		"claim": state.home_owned = true
+		"claim":
+			if not state.home_owned:
+				state.home_owned = true
+				if state.carry(0):
+					notice("领到一卷绷带。可以包扎，也能裹住卸货门的铁罐。",5)
+				else:
+					state.events.stow.append(0)
+					notice("行囊已满，绷带暂存电台。",4)
+		"tune":
+			if can_listen():
+				state.clock=(dispatch_index()+1)*state.watch_seconds()/3.0+.012
+				refresh_weather()
+				notice("守到下次呼叫 · "+dispatch_summary(),4)
+		"water":
+			send_water()
+		"early":
+			if state.can_call_early():
+				state.stock[3]=int(state.stock[3])-1
+				state.events["early/%d"%state.watch]=true
+				make_noise(survivor.position,23)
+				checkpoint()
+				base_action("report")
+				return
 		"power":
 			var key := "power/%d"%state.watch
 			if not state.events.has(key) and int(state.stock[3])>0:
@@ -296,24 +469,38 @@ func base_action(id: String) -> void:
 				open_menu("knock")
 				return
 			if state.report():
+				recon.setup(self)
 				checkpoint()
 				audio.play_at("radio",survivor.position)
 				if not state.ending.is_empty():
 					open_menu("ending")
 				else:
 					state.load_ammo()
+					refresh_models()
 					populate()
+					mark_caches()
 					field()
-					notice("交班完成 · "+str(state.CHAPTERS[state.watch]))
+					notice("交班完成 · "+str(state.CHAPTERS[state.watch])+("　缺餐："+"、".join(state.events.no_meal) if state.events.no_meal.size()>0 else "　大家都吃上了。"),5)
 				return
 	checkpoint()
 	open_menu("base")
 
 func has_resource(category: int) -> bool:
-	return int(state.bag[category])>0 or (at_base() and int(state.stock[category])>0)
+	return state.available(category)>0 or (at_base() and int(state.stock[category])>0)
 
 func guest_is_human() -> bool:
 	return posmod(hash("%d/night/%d"%[state.seed_value,state.watch]),2)==0
+
+func can_listen() -> bool:
+	# 玩家已找齐本班记录时可在电台守到下一次巡查，仍须完成两项任务。
+	if not at_base() or not state.home_owned or not state.ready_to_report() or bool(state.events.get("quick",false)):
+		return false
+	if state.patrol_count()>=2 or dispatch_index()>=2 or recon.busy() or guest.visible or state.bleed>0 or not recon.db.self.is_empty():
+		return false
+	for enemy in enemies:
+		if enemy.alert>0 and enemy.position.distance_squared_to(survivor.position)<100:
+			return false
+	return true
 
 func dispatch_index() -> int:
 	return mini(2,floori(state.clock/state.watch_seconds()*3.0))
@@ -330,7 +517,7 @@ func dispatch_summary() -> String:
 	var tasks := ["护送受困居民","抢修街区中继","回收应急燃料"]
 	for i in range(dispatch_index(),-1,-1):
 		if not state.events.has(dispatch_key(i)):
-			return "%s · %s入口天线"%[tasks[i],District.NAMES[dispatch_site(i)]]
+			return "%s · %s入口天线　%s"%[tasks[i],State.SIGNS[District.NAMES[dispatch_site(i)]],direction_to(District.CENTERS[dispatch_site(i)])]
 	return "已完成当前巡查"
 
 func dispatch() -> void:
@@ -349,11 +536,9 @@ func dispatch() -> void:
 		if not has_resource(2):
 			notice("修复中继需要一个零件，可在附近的容器寻找。")
 			return
-		var inventory := state.bag if int(state.bag[2])>0 else state.stock
-		inventory[2]=int(inventory[2])-1
-		state.bag[4]=int(state.bag[4])+5
+		state.consume_resource(2,at_base())
 		state.crew[state.leader].memory="让巡查中继重新上线"
-		notice("中继恢复了，值班员补给了五发弹药。")
+		notice("中继恢复了，值班员记下了你的呼号。")
 	elif i==0:
 		guest.position=focus.pos+Vector3.RIGHT
 		guest.show()
@@ -361,9 +546,9 @@ func dispatch() -> void:
 		state.events["passenger_key"]=dispatch_key(i)
 		notice("居民跟上了。带他回油站值班台。")
 	else:
-		state.bag[3]=int(state.bag[3])+3
+		state.bag[3]=int(state.bag[3])+1
 		make_noise(focus.pos,24)
-		notice("取回三份备用燃料，铁桶声传遍街口。")
+		notice("取回一份备用燃料，铁桶声传遍街口。")
 	if i!=0:
 		state.events[dispatch_key(i)]=true
 	checkpoint()
@@ -371,7 +556,7 @@ func dispatch() -> void:
 func radio_status() -> String:
 	var remaining := ceili(state.watch_seconds()*.86-state.clock)
 	var patrol := "" if bool(state.events.get("quick",false)) else "巡查 %d/2　·　"%mini(2,state.patrol_count())
-	if remaining<=0:
+	if remaining<=0 or state.events.has("early/%d"%state.watch):
 		return patrol+"车队正在监听"
 	return patrol+"电台倒计时 %d:%02d"%[floori(remaining/60.0),remaining%60]
 
@@ -388,17 +573,14 @@ func resolve_event(index: int) -> void:
 		var category := 1 if kind==0 else 0
 		if not has_resource(category):
 			return
-		var inventory := state.bag if int(state.bag[category])>0 else state.stock
-		inventory[category] = int(inventory[category])-1
+		state.consume_resource(category,at_base())
 		state.trust+=1
-		state.bag[4]=int(state.bag[4])+4
 		state.crew[state.leader].memory="给夜莺游民留过补给"
-		notice("游民留下四发弹药，并记住了你的呼号。")
+		notice("游民记住了你的呼号，提醒你留意卸货巷。")
 	elif (kind==2 and index==1) or (kind==3 and index==0):
-		state.bag[2]=int(state.bag[2])+2
 		make_noise(survivor.position,28)
 		spawn_wave()
-		notice("拿到了零件，附近的脚步声开始聚拢。")
+		notice("袋里只剩包装纸，附近的脚步声开始聚拢。")
 	else:
 		for enemy in enemies:
 			if enemy.position.distance_to(survivor.position)<10:
@@ -412,6 +594,10 @@ func at_base() -> bool:
 	return survivor.position.distance_to(District.BASE)<10.0
 
 func buddy_index() -> int:
+	if state.events.get("alone",false):
+		return -1
+	if state.watch==1 and state.events.has("sent_water"):
+		return -1
 	var index := int(state.events.get("buddy",1))
 	if index>=0 and index<state.crew.size() and index!=state.leader and bool(state.crew[index].alive):
 		return index
@@ -427,7 +613,9 @@ func refresh_models() -> void:
 			child.queue_free()
 	player_pose=ActorPose.new()
 	survivor.model.add_child(player_pose)
-	player_pose.dress(load(District.SCENES+str(state.MODELS[state.leader])+".glb"))
+	player_pose.dress(state.MODELS[state.leader])
+	player_pose.variation(hash("%d/lead/%d"%[state.seed_value,state.leader]),0)
+	player_pose.fade_near_camera()
 	for child in buddy.get_children():
 		buddy.remove_child(child)
 		child.queue_free()
@@ -436,7 +624,9 @@ func refresh_models() -> void:
 	if index>=0:
 		buddy_pose=ActorPose.new()
 		buddy.add_child(buddy_pose)
-		buddy_pose.dress(load(District.SCENES+str(state.MODELS[index])+".glb"))
+		buddy_pose.dress(state.MODELS[index])
+		buddy_pose.variation(hash("%d/buddy/%d"%[state.seed_value,index]),0)
+		buddy_pose.fade_near_camera(true)
 	set_weapon()
 
 func set_weapon() -> void:
@@ -446,7 +636,6 @@ func set_weapon() -> void:
 		held.remove_child(child)
 		child.queue_free()
 	player_pose.armed = state.weapon>=5
-	survivor.arm.spring_length = 1.43 if player_pose.armed else 1.88
 	held.position = Vector3(.31,.84,-.08)
 	var piece := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
@@ -472,77 +661,137 @@ func set_weapon() -> void:
 		held.add_child(detail)
 
 func populate() -> void:
+	for pair in retiring:
+		pair[0].queue_free()
+	retiring.clear()
 	for enemy in enemies:
 		enemy.set_physics_process(false)
 		remove_child(enemy)
 		enemy.queue_free()
 	enemies.clear()
+	population_shift=state.watch
+	var saved:Dictionary=state.events.get("population",{})
+	if saved.get("shift",-1)==state.watch:
+		for key:String in saved.list:
+			if not state.events.has("kill/"+key):
+				var data:Dictionary=saved.list[key]
+				spawn(key,data.kind,data.position,data)
+		return
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=hash("%d/streets/%d"%[state.seed_value,state.watch])
 	for i in range(1,6):
-		var center: Vector3 = District.CENTERS[i]
-		for j in 2:
-			var id := "%d/%d/%d"%[state.watch,i,j]
-			if not state.events.has("kill/"+id):
-				var off := Vector3(4.2 if j==0 else -8.4,0.08,9.7 if j==0 else 4)
-				spawn(id,(i+j+state.watch)%3,center+off)
+		var center:Vector3=District.CENTERS[i]
+		var choices:=[Vector3(-2,0,10),Vector3(5,0,8),Vector3(-8,0,2),Vector3(8,0,-2),Vector3(2,0,-7),Vector3(0,0,3),Vector3(-1,0,-3)]
+		var total:=2+int(rng.randf()<.26 and enemies.size()<i*2)
+		for j in total:
+			var id:="%d/%d/%d"%[state.watch,i,j]
+			if state.events.has("kill/"+id):
+				continue
+			var off:Vector3=choices.pop_at(rng.randi_range(0,choices.size()-1))
+			if i==1 and j==1:
+				off=Vector3(6,0,-7)
+			var cell:=district.walkable_cell(center+off)
+			var place:=Vector3(cell.x,.06,cell.y)
+			if not district.navigation.region.has_point(cell) or district.navigation.is_point_solid(cell) or not open_spawn(place,7.6):
+				place=free_street(center+Vector3(2,0,9),rng,7.6)
+			if place.is_finite():
+				spawn(id,rng.randi_range(0,2),place)
 	if state.phase()==3:
 		spawn_wave()
 
-func spawn(id: String, kind: int, at: Vector3) -> void:
+func open_spawn(at:Vector3, radius:float) -> bool:
+	if at.distance_to(survivor.position)<radius:
+		return false
+	for other in enemies:
+		if other.position.distance_squared_to(at)<3.25:
+			return false
+	return true
+
+func free_street(center:Vector3, rng:RandomNumberGenerator, radius:float, unseen:=false) -> Vector3:
+	for _attempt in 64:
+		var offset:=Vector3.FORWARD.rotated(Vector3.UP,rng.randf_range(-PI,PI))*rng.randf_range(radius if unseen else 1.0,22.0 if unseen else 9.0)
+		var cell:=district.walkable_cell(center+offset)
+		if not district.navigation.region.has_point(cell) or district.navigation.is_point_solid(cell):
+			continue
+		var at:=Vector3(cell.x,.06,cell.y)
+		if not open_spawn(at,radius) or district.quarter.inside(at):
+			continue
+		if unseen and survivor.forward().dot((at-survivor.position).normalized())>-.15 and district.clear_line(survivor.position,at):
+			continue
+		if district.navigation.get_id_path(cell,district.walkable_cell(survivor.position)).is_empty():
+			continue
+		return at
+	return Vector3.INF
+
+func spawn(id:String, kind:int, at:Vector3, saved:Dictionary={}) -> void:
 	if enemies.size()>=15:
 		return
-	var enemy := Enemy.new()
+	var enemy:=Enemy.new()
 	enemy.kind=kind
+	enemy.simple_mesh=false
+	enemy.character_seed=saved.get("seed",hash("%d/face/%s"%[state.seed_value,id]))
 	enemy.tag=id
 	enemy.position=at
 	enemy.target=survivor
 	enemy.district=district
-	enemy.struck.connect(func(damage: int, strain: int): take_hit(damage,strain,enemy.position))
-	enemy.sounded.connect(enemy_noise)
+	enemy.night=state.phase()==3
+	enemy.struck.connect(func(damage:int,strain:int): take_hit(damage,strain,enemy.position))
+	enemy.sounded.connect(enemy_noise.bind(id))
 	add_child(enemy)
+	if not saved.is_empty():
+		enemy.resume(saved)
 	enemies.append(enemy)
 
 func spawn_wave() -> void:
+	if pressure or relief>0 or survivor.position.y>2:
+		return
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=hash("%d/wave/%d"%[state.seed_value,state.watch])
 	for i in 3:
-		var id := "wave/%d/%d"%[state.watch,i]
-		var exists := state.events.has("kill/"+id)
+		var id:="wave/%d/%d"%[state.watch,i]
+		var exists:=state.events.has("kill/"+id)
 		for enemy in enemies:
-			exists = exists or enemy.tag==id
-		if not exists:
-			var off := Vector3(-7+i*4,0,13)
-			var pos := survivor.position+off
-			pos.x=clampf(pos.x,-38,38)
-			pos.z=clampf(pos.z,-47,57)
-			var cell := Vector2i(roundi(pos.x),roundi(pos.z))
-			# 波次落点沿街坊搜索空地，避开新补入的封闭住房。
-			for radius in range(0,15):
-				var found := false
-				for dx in range(-radius,radius+1):
-					for dz in range(-radius,radius+1):
-						var test := cell+Vector2i(dx,dz)
-						if maxi(absi(dx),absi(dz))==radius and district.navigation.region.has_point(test) and not district.navigation.is_point_solid(test):
-							pos = Vector3(test.x,0,test.y)
-							found = true
-							break
-					if found: break
-				if found:
-					spawn(id,i,pos)
-					break
+			exists=exists or enemy.tag==id
+		if exists or enemies.size()>=15:
+			continue
+		var at:=free_street(survivor.position,rng,13.5,true)
+		if at.is_finite():
+			spawn(id,rng.randi_range(0,2),at)
+			enemies[-1].hear(survivor.position,23)
 
-func enemy_noise(at: Vector3, kind: String) -> void:
-	audio.play_at(kind,at)
+func update_pressure(delta:float) -> void:
+	var close:=0
+	for enemy in enemies:
+		if enemy.alert>0 and enemy.position.distance_squared_to(survivor.position)<95:
+			close+=1
+	if close>=3 or stress>3.6:
+		pressure=true
+	elif pressure and close<=1:
+		pressure=false
+		relief=30.0+float(posmod(hash("%d/relief/%d"%[state.seed_value,int(state.played)]),16))
+	stress=maxf(0,stress-.22*delta)
+
+func enemy_noise(at:Vector3,kind:String,id:String) -> void:
+	if page!="field":
+		return
+	recon.heard_enemy(at,kind,id)
 	if kind=="scream":
 		make_noise(at,16)
-	if at.distance_to(survivor.position)<9 and notice_time<.25:
-		notice(("尖叫" if kind=="scream" else "拖步声")+" · "+bearing(at),1.05)
 
 func make_noise(at: Vector3, reach: float) -> void:
+	var radius:=reach*(1.17 if state.phase()==3 else 1.0)
+	if reach>=7:
+		stress=minf(6.0,stress+reach*.052)
 	for enemy in enemies:
-		enemy.hear(at,reach*(1.30 if state.phase()==3 else 1.0))
+		var audible:=district.weather.strength(at,enemy.position,radius*enemy.hearing,district)
+		if audible>0:
+			enemy.hear(at,audible)
 
 func take_hit(damage: int, strain: int, source := Vector3.INF) -> void:
 	if page!="field" or state.bleed>0 or survivor.dodge_time>0 or danger_wait>0:
 		return
 	status_time = 5
+	player_pose.play_action("hit",.3)
 	danger_wait=.72
 	var interrupted := not search_point.is_empty()
 	search_point={}
@@ -563,10 +812,13 @@ func take_hit(damage: int, strain: int, source := Vector3.INF) -> void:
 		notice("倒地了。同行人靠近时交互施救。",4)
 		checkpoint()
 	else:
-		notice(("搜寻中断，先脱身" if interrupted else "受伤") + ("　·　"+bearing(source) if source.is_finite() else ""),1.5)
+		notice(("搜寻中断，先脱身" if interrupted else "受伤") + ("　·　"+direction_to(source) if source.is_finite() else ""),1.5)
 
 func rescue() -> void:
-	if buddy_index()<0 or buddy.position.distance_to(survivor.position)>3.4:
+	if recon.busy():
+		notice("同伴还没有回来。")
+		return
+	if buddy_index()<0 or buddy.position.distance_to(survivor.position)>3.4 or not district.clear_line(survivor.position,buddy.position):
 		notice("还没有人能赶到你身边。")
 		return
 	var key := "rescue/%d/%d"%[state.watch,buddy_index()]
@@ -574,8 +826,7 @@ func rescue() -> void:
 		notice("同行人已用过随身急救包。")
 		return
 	if state.events.has(key):
-		var inv := state.bag if int(state.bag[1])>0 else state.stock
-		inv[1]=int(inv[1])-1
+		state.consume_resource(1,at_base())
 	state.events[key]=true
 	state.crew[buddy_index()].memory="救回过"+str(state.NAMES[state.leader])
 	state.bleed=0
@@ -600,6 +851,7 @@ func attack() -> void:
 		return
 	attack_wait=state.COOLDOWN[arm]
 	swing_anim=.25
+	player_pose.play_action("shoot" if arm>=5 else "swing",state.COOLDOWN[arm])
 	audio.play_at("shot" if arm>=5 else "swing",survivor.position)
 	make_noise(survivor.position,24 if arm>=5 else 5)
 	var best: Enemy
@@ -627,24 +879,16 @@ func attack() -> void:
 				take_hit(9,7)
 			state.events["kill/"+best.tag]=true
 			enemies.erase(best)
-			best.queue_free()
+			best.set_physics_process(false)
+			best.collision_mask=0
+			best.figure.play_action("down",.96)
+			retiring.append([best,0.0])
 			notice("前方威胁解除。",.85)
 		else:
 			notice("命中",.4)
 
 func find_focus() -> Dictionary:
-	var closest := 2.4
-	var found := {}
-	for p in district.points:
-		var location: Vector3 = p.pos
-		var distance := survivor.position.distance_to(location)
-		if distance<closest:
-			var ray := PhysicsRayQueryParameters3D.create(survivor.position+Vector3.UP*1.15,location+Vector3.UP*1.16,1)
-			if p.kind!="door" and not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
-				continue
-			closest=distance
-			found=p
-	return found
+	return nearest_spot()
 
 func interact() -> void:
 	if state.bleed>0:
@@ -654,17 +898,24 @@ func interact() -> void:
 	if focus.is_empty():
 		return
 	match str(focus.kind):
+		"aid": recon.aid()
+		"investigate": recon.inspect()
 		"home","base":
 			if guest.visible and guest.position.distance_to(survivor.position)<6:
 				guest.hide()
 				state.events["carrying_passenger"]=false
 				state.events[str(state.events.get("passenger_key",dispatch_key(0)))]=true
 				state.trust+=1
-				state.stock[1]=int(state.stock[1])+2
+				if state.watch==0 and not state.events.has("family_meals"):
+					state.events.family_meals=true
+					state.stock[0]=int(state.stock[0])+2
 				state.crew[state.leader].memory="从街区带回一位居民"
 			state.deposit()
 			checkpoint()
 			open_menu("base")
+		"chime":
+			if not state.events.has("market_chime"):
+				open_menu("chime")
 		"door":
 			if district.door_animation.is_playing():
 				return
@@ -676,13 +927,12 @@ func interact() -> void:
 			state.events["door_open"]=district.door_open
 			audio.play_at("door",district.door_location)
 			make_noise(district.door_location,7)
-		"cache":
-			if state.opened.has(focus.id):
-				notice("这个容器已经搜过。")
-			elif search_point.is_empty():
-				search_point=focus
-				search_time=search_duration()
-				make_noise(focus.pos,5)
+		"stairs": use_stairs()
+		"cache","record","copy","memory":
+			if spent(focus):
+				notice("这里已查过。")
+			else:
+				begin_search(focus)
 		"event":
 			if not state.events.has(focus.id):
 				chosen_event=focus
@@ -692,10 +942,247 @@ func interact() -> void:
 		"dispatch":
 			dispatch()
 
+func clear_market_chime(quiet: bool) -> void:
+	if state.events.has("market_chime"):
+		return
+	var at := District.CENTERS[1]+District.LOADING_DOOR
+	if quiet:
+		state.remove_item(state.items.find(0))
+		notice("绷带裹住了罐口。可以进去了。")
+	else:
+		audio.play_at("tins",at)
+		make_noise(at,21)
+		notice("铁罐落地，响声传到了前街。")
+	state.events["market_chime"] = "wrapped" if quiet else "dropped"
+	district.market_chime.hide()
+	checkpoint()
+	refresh_hud()
+
+func check_market_threshold(before: Vector3, after: Vector3) -> void:
+	if state.events.has("market_chime"):
+		return
+	var at := District.CENTERS[1]+District.LOADING_DOOR
+	if (before.z<at.z)==(after.z<at.z) or before.distance_squared_to(after)>4.0:
+		return
+	var cross_x := lerpf(before.x,after.x,(at.z-before.z)/(after.z-before.z))
+	if absf(cross_x-at.x)<1.6:
+		clear_market_chime(false)
+
+func refresh_weather() -> void:
+	var fraction:=state.clock/state.watch_seconds()
+	var at:=survivor.position
+	district.weather.update_weather(state.seed_value,state.watch,fraction,at,district.quarter.inside(at))
+	district.set_time(fraction)
+	district.update_visibility(at)
+	audio.weather(district.weather.rain,district.weather.inside)
+	handlight.visible=state.lamp>0 or district.weather.inside or state.phase()==3
+	handlight.light_energy=(5.6 if state.lamp>0 else 3.4)+survivor.focus_weight*1.46
+	handlight.spot_angle=lerpf(32.5,21.0,survivor.focus_weight)
+	handlight.spot_range=11.0 if state.lamp>0 else 7.7
+	handlight.position=Vector3(-survivor.pitch.position.x*.45,-.012,-.07)
+	handlight.light_color=Color("#c7ebfb") if district.weather.inside else Color("#eadbb7")
+	bounce.light_energy=.91 if district.weather.inside else .42 if state.phase()==3 else .66
+
+func soundscape(delta: float) -> void:
+	footsteps-=delta
+	if survivor.moving and footsteps<=0:
+		var speed:=survivor.get_real_velocity().length()
+		footsteps=clampf(1.05/maxf(speed,.3),.32,.78)
+		var step_type:="step"
+		var radius:=2.0 if speed<1.7 else 4.6
+		for broken in district.quarter.glass:
+			if broken.distance_squared_to(survivor.position)<1.04:
+				step_type="glass"
+				radius=12.0
+				break
+		audio.play_at(step_type,survivor.position)
+		make_noise(survivor.position,radius)
+	district.weather.gap-=delta
+	if district.weather.gap<0:
+		district.weather.gap=1.14+fmod(state.played*.16,1.2)
+		for at in district.quarter.drips:
+			if at.distance_squared_to(survivor.position)<86:
+				audio.play_at("drip",at,.57)
+	district.weather.gust_wait-=delta
+	if district.weather.gust_wait<=0:
+		district.weather.gust_wait=8+fmod(state.played,5)
+		var gust:=survivor.position+Vector3(-5,1,-4)
+		audio.play_at("gust",gust,.62)
+
+func begin_search(p: Dictionary) -> void:
+	if not search_point.is_empty():
+		return
+	search_point=p
+	search_quiet=false
+	search_elapsed=0
+	search_time=search_duration()
+	audio.play_at("sift",p.pos,.28)
+
+func process_search(delta: float) -> void:
+	if search_point.is_empty():
+		return
+	var p:=search_point
+	var held_button:=ui.touch.fingers.has(0) or Input.is_physical_key_pressed(KEY_E)
+	if survivor.position.distance_to(p.pos)>2.31 or state.bleed>0 or (search_quiet and not held_button) or not district.clear_line(survivor.position,p.pos,1.16):
+		search_point={}
+		notice("已停手，东西还在原处。",1.1)
+		return
+	search_elapsed+=delta
+	if search_elapsed>=.25 and search_elapsed-delta<.25:
+		search_quiet=held_button and p.kind in ["cache","memory"]
+		make_noise(p.pos,2.3 if search_quiet else (8.0 if p.kind in ["cache","memory"] else 3.2))
+		audio.play_at("sift",p.pos,.29 if search_quiet else .88)
+	search_time=search_duration()-search_elapsed
+	if search_time>0:
+		return
+	search_point={}
+	if p.kind=="memory":
+		state.opened[p.id]=p.fragment
+		notice("没有补给。"+str(p.fragment),4.3)
+	elif p.kind=="cache":
+		var result:=state.take_supply(p.id)
+		if not state.opened.has(p.id):
+			swap_point=p
+			open_menu("swap")
+			return
+		notice(result,2.7)
+	else:
+		var original:=str(p.get("original",p.id))
+		notice(state.read_record(original,District.NAMES[int(p.place)],int(p.shift)),2.6)
+	mark_caches()
+	audio.play_at("loot",p.pos,.58)
+	checkpoint()
+
+func spent(p: Dictionary) -> bool:
+	if p.kind=="event":
+		return state.events.has(p.id)
+	if p.kind in ["record","copy"]:
+		var shift:=int(p.shift)
+		var index:int=State.RECORDS[shift].find(District.NAMES[int(p.place)])
+		return state.papers.has("%d:%d"%[shift,index])
+	return p.kind in ["cache","memory"] and state.opened.has(p.id)
+
 func mark_caches() -> void:
 	for p in district.points:
-		if p.has("model"):
-			p.model.scale.y=.74 if state.opened.has(p.id) else 1.0
+		if not p.has("model"):
+			continue
+		var show_item:bool=not spent(p) and (p.kind!="record" or int(p.shift)==state.watch)
+		if p.kind=="cache":
+			show_item=show_item and p.group!="B1" and not str(state.events.supplies_v2.get(p.id,"")).is_empty()
+		p.model.visible=show_item
+
+func nearest_spot() -> Dictionary:
+	var found:=recon.focus_point()
+	if found.get("kind","")=="aid":
+		return found
+	var best_score:=INF if found.is_empty() else 1.55
+	for p in district.points:
+		if p.get("disabled",false) or (p.kind=="chime" and state.events.has("market_chime")):
+			continue
+		var offset:Vector3=p.pos-survivor.position
+		var dist:=offset.length()
+		var reach:=1.89 if p.kind in ["record","copy","cache","memory"] else 2.32
+		if dist>reach:
+			continue
+		if p.kind=="copy" and (int(p.shift)!=state.watch or spent(p)):
+			continue
+		if p.kind=="record" and int(p.shift)!=state.watch:
+			continue
+		var direction:=survivor.forward().dot(offset.normalized())
+		if p.kind in ["cache","copy","record","memory"] and direction<-.24 and dist>1.1:
+			continue
+		var score:=dist-.42*direction+(3.2 if spent(p) else 0.0)
+		if p.kind in ["record","chime","stairs"]:
+			score-=.31
+		if p.kind=="copy":
+			score+=.18
+		elif p.kind=="memory":
+			score+=.49
+		if score>=best_score:
+			continue
+		if p.kind!="door" and not district.clear_line(survivor.position,p.pos,1.16):
+			continue
+		best_score=score
+		found=p
+	return found
+
+func use_stairs() -> void:
+	var up:=survivor.position.y<2.0
+	survivor.position=District.CENTERS[2]+District.Quarter.FLOOR_PORTAL+Vector3.UP*(District.Quarter.UPPER+.04 if up else .055)
+	survivor.velocity=Vector3.ZERO
+	previous_field_position=survivor.position
+	survivor.yaw.rotation.y=-PI*.43
+	atlas.observe(self,0,true)
+	make_noise(survivor.position,6)
+	notice("梧桐里　二楼合租间 · 同伴在楼下接应" if up else "梧桐里　一楼门卫室")
+	checkpoint()
+
+func objective_hint() -> String:
+	if not state.home_owned:
+		return bearing(District.BASE+Vector3(-2,0,-3))
+	for index in state.RECORDS[state.watch].size():
+		if not state.papers.has("%d:%d"%[state.watch,index]):
+			var site:=District.NAMES.find(state.RECORDS[state.watch][index])
+			if site==1 and state.watch==0 and at_base() and survivor.position.x>-7.0:
+				return "沿"+direction_to(District.BASE+Vector3(-8.8,0,-1.25))+"出口绕行"
+			var target:Vector3=District.CENTERS[site]
+			if target.distance_to(survivor.position)<8.4:
+				return ["","查收银台或值班栏","查门卫或报修簿","查店主隔间","查分诊或交接台","查检修或交接台"][site]
+			return direction_to(target)
+	return direction_to(District.BASE)
+
+func direction_to(at: Vector3) -> String:
+	var diff:=at-survivor.position
+	var angle:=atan2(diff.dot(survivor.yaw.transform.basis.x),diff.dot(survivor.forward()))
+	return str(["前","右前","右","右后","后","左后","左","左前"][posmod(roundi(angle/(PI/4)),8)])+"方"
+
+func search_duration() -> float:
+	if search_point.get("kind","")=="copy":
+		return 3.25
+	if search_point.get("kind","")=="record":
+		return .83
+	return (2.4 if search_quiet else 1.10)*(.83 if state.leader==4 else 1.0)
+
+func swap_item(index: int) -> void:
+	if page!="swap" or swap_point.is_empty() or index<0 or index>=state.items.size():
+		return
+	var incoming:=str(state.events.supplies_v2[swap_point.id])
+	var removed:Variant=state.items[index]
+	if not swap_fits(index,incoming) or state.opened.has(swap_point.id):
+		return
+	state.remove_item(index)
+	var result:=state.take_supply(swap_point.id)
+	# 丢弃的是玩家确认换出的旧物，原搜点不能再次产出。
+	swap_point={}
+	mark_caches()
+	checkpoint()
+	field()
+	notice("放下%s · %s"%[state.item_title(removed),result])
+
+func swap_fits(index: int, incoming: String) -> bool:
+	var cost:=State.Scavenge.slots(incoming)
+	if state.events.pockets.has(index):
+		return cost==1 and state.events.pockets.size()<=State.Scavenge.POCKET_LIMIT
+	return state.cargo_size()-State.Scavenge.slots(state.items[index])+cost<=State.Scavenge.SLOT_LIMIT
+
+func reserve_item(index: int) -> void:
+	if state.events.reserved.has(index):
+		state.events.reserved.erase(index)
+	else:
+		state.events.reserved.append(index)
+	checkpoint()
+	open_menu("pack")
+
+func send_water() -> void:
+	if state.watch!=1 or state.events.has("sent_water") or buddy_index()<0:
+		return
+	var index:=state.water_slot()
+	if index>=0:
+		state.remove_item(index)
+		state.events.sent_water=buddy_index()
+		state.stock[0]=int(state.stock[0])+2
+		buddy.hide()
+		notice("同伴出门送水，本班独行。换回两份口粮。",4)
 
 func bearing(at: Vector3) -> String:
 	var diff := at-survivor.position
@@ -704,30 +1191,38 @@ func bearing(at: Vector3) -> String:
 	var labels := ["前","右前","右","右后","后","左后","左","左前"]
 	return "%s方 %d 米"%[labels[posmod(roundi(angle/(PI/4.0)),8)],roundi(Vector2(diff.x,diff.z).length())]
 
-func objective_position() -> Vector3:
-	if state.home_owned:
-		for i in state.RECORDS[state.watch].size():
-			if not state.papers.has("%d:%d"%[state.watch,i]):
-				var id := "%s/%d"%[state.RECORDS[state.watch][i],state.watch]
-				for p in district.points:
-					if p.id==id:
-						return p.pos
-	return District.BASE+Vector3(-2,0,-3)
-
-func search_duration() -> float:
-	return 1.15 if state.leader==4 else 1.8
+func visible_paper() -> Vector3:
+	if not state.home_owned or not focus.is_empty() or not search_point.is_empty() or state.bleed>0:
+		return Vector3.INF
+	for point in district.points:
+		if point.kind!="record" or int(point.shift)!=state.watch or spent(point):
+			continue
+		var target:Vector3=point.pos+Vector3.UP*1.31
+		if target.distance_squared_to(survivor.position)>24 or absf(target.y-survivor.position.y)>2:
+			continue
+		if district.clear_line(survivor.position,point.pos,1.27) and district.clear_line(survivor.camera.global_position,target,0):
+			return target
+	return Vector3.INF
 
 func refresh_hud() -> void:
 	if page!="field":
 		return
 	focus = find_focus()
+	ui.show_pockets(state)
+	ui.task_point=visible_paper()
 	var phases := ["拂晓","白昼","黄昏","夜晚"]
-	ui.band.text = "电台　/　第 %02d 班　·　%s" % [state.watch+1,phases[state.phase()]]
+	ui.band.text = "电台　/　第 %02d 班　·　%s　%s" % [state.watch+1,phases[state.phase()],district.weather.title()]
 	var task := state.needed() if state.home_owned else "接通油站电台"
-	ui.objective.text = task+"　"+bearing(objective_position())
+	ui.objective.text = task+"　"+objective_hint()
 	if state.ready_to_report() and not state.can_report():
-		ui.objective.text = dispatch_summary()+"　"+radio_status()
+		if bool(state.events.get("quick",false)) or state.patrol_count()>=2:
+			ui.objective.text="回油站　"+direction_to(District.BASE)+"　"+radio_status()
+		else:
+			ui.objective.text=dispatch_summary()+"　"+radio_status()
 
+	var aim:=recon.guidance()
+	if not aim.is_empty():
+		ui.objective.text+="\n"+aim
 	var vitals_needed := status_time>0 or state.hp<=35 or state.infection>=70
 	if not vitals_needed:
 		for enemy in enemies:
@@ -735,17 +1230,19 @@ func refresh_hud() -> void:
 				vitals_needed = true
 				break
 	ui.show_vitals(vitals_needed,state.hp,state.infection,state.WEAPONS[state.weapon],int(state.bag[4]) if state.weapon>=5 else -1)
-	ui.crosshair.visible = state.weapon>=5 and state.bleed<=0
+	ui.crosshair.visible = (state.weapon>=5 or survivor.focusing) and state.bleed<=0
 	var key := "交互" if ui.touch_mode else "[ E ]"
 	if state.bleed>0:
-		ui.show_prompt("%s　求救　·　剩余 %d 秒"%[key,ceili(state.bleed)],-1,true,"求救")
+		var near:=buddy_index()>=0 and not recon.busy()
+		ui.show_prompt(("%s　求救　·　剩余 %d 秒"%[key,ceili(state.bleed)]) if near else ("无人接应　·　剩余 %d 秒"%ceili(state.bleed)),-1,near,"求救")
 	elif not search_point.is_empty():
-		ui.show_prompt("正在搜寻　"+str(search_point.title),1.0-search_time/search_duration(),false)
+		ui.show_prompt(("轻翻　" if search_quiet else "查看　")+str(search_point.title),1.0-search_time/search_duration(),false)
 	elif not focus.is_empty():
-		var spent: bool = (focus.kind=="cache" and state.opened.has(focus.id)) or (focus.kind=="event" and state.events.has(focus.id))
-		var verb: String = {"cache":"搜寻","door":"关门" if district.door_open else "开门","base":"电台","home":"电台","dispatch":"接听","event":"查看"}.get(focus.kind,"交互")
-		var action := "已查看" if spent else (verb if ui.touch_mode else key+" "+verb)
-		ui.show_prompt("%s　%s"%[action,focus.title],-1,not spent,verb if not spent else "已查")
+		var checked := spent(focus)
+		var verb: String = {"aid":"救援","investigate":"辨认","record":"查阅","copy":"核对","stairs":"换层","chime":"解绳","cache":"搜寻","memory":"搜寻","door":"关门" if district.door_open else "开门","base":"电台","home":"电台","dispatch":"接听","event":"查看"}.get(focus.kind,"交互")
+		var action := "已查看" if checked else (verb if ui.touch_mode else key+" "+verb)
+		var tip:="　按住轻翻" if focus.kind in ["cache","memory"] and not checked and state.opened.size()<5 else ""
+		ui.show_prompt("%s　%s%s"%[action,focus.title,tip],-1,not checked,verb if not checked else "已查")
 	else:
 		ui.show_prompt("",-1,false)
 
@@ -762,16 +1259,27 @@ func go_back() -> void:
 		"field":
 			open_menu("pause")
 			checkpoint()
-		"pause","base","event": field()
-		"item": open_menu("pack")
-		"pack","journal": open_menu("pause")
+		"pause","base","event","chime","swap": field()
+		"item":
+			if quick_item:
+				field()
+			else:
+				open_menu("pack")
+		"map":
+			if map_origin=="field":
+				field()
+			else:
+				open_menu("pause")
+		"noise": open_menu("map")
+		"stranger": recon.respond("leave")
+		"pack","journal","camera": open_menu("pause")
 		"roster": open_menu(roster_origin)
 		"confirm": open_menu("title")
 		"help": open_menu("pause" if started else "title")
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode==KEY_ESCAPE or (event.physical_keycode==KEY_TAB and page in ["field","pause"]):
+		if event.physical_keycode==KEY_ESCAPE or (event.physical_keycode==KEY_M and page=="map") or (event.physical_keycode==KEY_TAB and page in ["field","pause"]):
 			go_back()
 			get_viewport().set_input_as_handled()
 
@@ -781,6 +1289,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		match event.physical_keycode:
 			KEY_E: queue_action(&"interact")
+			KEY_Q: queue_action(&"shoulder")
+			KEY_1: choose("pouch/0")
+			KEY_2: choose("pouch/1")
+			KEY_M: queue_action(&"map")
 			KEY_SPACE: queue_action(&"dodge")
 			KEY_F2:
 				ui.touch_mode=not ui.touch_mode
@@ -798,7 +1310,16 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if page!="field":
 		return
+	for i in range(retiring.size()-1,-1,-1):
+		var pair:Array=retiring[i]
+		pair[1]+=delta
+		pair[0].figure.advance(0,delta,false,true)
+		if pair[1]>8.0:
+			pair[0].queue_free()
+			retiring.remove_at(i)
 	survivor.mobile_motion=ui.touch.motion
+	survivor.focusing=ui.touch.fingers.has(3) or (not ui.touch_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT))
+	survivor.tired=int(state.crew[state.leader].get("missed",0))>=2
 	if state.weapon==6 and (ui.touch.attack_finger>=0 or (not ui.touch_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))):
 		queue_action(&"attack")
 	var actions := pending.duplicate()
@@ -807,12 +1328,17 @@ func _physics_process(delta: float) -> void:
 		match action:
 			&"interact": interact()
 			&"attack": attack()
+			&"shoulder": survivor.shoulder_side*=-1
+			&"map": open_menu("map")
 			&"dodge":
 				if survivor.dodge():
+					player_pose.play_action("roll",.58)
 					search_point={}
 					make_noise(survivor.position,5)
 		if page!="field":
 			return
+	check_market_threshold(previous_field_position,survivor.position)
+	previous_field_position = survivor.position
 	state.played+=delta
 	var old_phase := state.phase()
 	state.clock=minf(state.watch_seconds(),state.clock+delta)
@@ -828,13 +1354,13 @@ func _physics_process(delta: float) -> void:
 	status_time = maxf(0,status_time-delta)
 	danger_wait=maxf(0,danger_wait-delta)
 	state.lamp=maxf(0,state.lamp-delta)
-	handlight.visible=state.lamp>0
 	swing_anim=maxf(0,swing_anim-delta)
 	held.rotation.y=sin((.25-swing_anim)*PI/.25)*1.3 if swing_anim>0 else 0.0
 	if state.bleed>0:
 		state.bleed=maxf(0,state.bleed-delta)
 		if state.bleed<=0:
 			loss_message=str(state.NAMES[state.leader])+" 的呼号再也没有响起。随身物资遗失，仓库和已搜记录保留。"
+			recon.leader_lost()
 			state.lose_leader()
 			survivor.position=state.position
 			buddy.position=state.position+Vector3.LEFT
@@ -842,28 +1368,35 @@ func _physics_process(delta: float) -> void:
 			checkpoint()
 			open_menu("ending" if not state.ending.is_empty() else "loss")
 			return
-	if not search_point.is_empty():
-		if survivor.position.distance_to(search_point.pos)>2.5 or state.bleed>0:
-			search_point={}
-		else:
-			search_time-=delta
-			if search_time<=0:
-				var p := search_point
-				search_point={}
-				notice(state.find_cache(p.id,District.NAMES[int(p.place)],int(p.category),true))
-				if p.has("model"):
-					p.model.scale.y=.74
-				make_noise(p.pos,8)
-				audio.play_at("loot",p.pos)
-				checkpoint()
+	process_search(delta)
+	if page!="field":
+		return
+	atlas.observe(self,delta)
+	if not atlas.data.notes.is_empty() or ui.rings.visible:
+		ui.rings.floor_id=atlas.storey(survivor.position)
+		ui.rings.now=state.played
+		ui.rings.heading=survivor.yaw.rotation.y
+		ui.rings.visible=not atlas.data.notes.is_empty() and state.played-float(atlas.data.notes[0].stamp)<3.1
+		if ui.rings.visible:
+			ui.rings.queue_redraw()
+	var previous_buddy:=buddy.position
+	relief=maxf(0.0,relief-delta)
+	recon.advance(delta,pressure or relief>0)
 	if buddy.visible:
-		var previous := buddy.position
-		update_buddy(delta)
-		buddy_pose.advance(previous.distance_to(buddy.position),delta)
-	player_pose.advance(Vector2(survivor.get_real_velocity().x,survivor.get_real_velocity().z).length()*delta,delta)
-	if player_pose.armed:
+		if not recon.busy():
+			update_buddy(delta)
+		buddy_pose.advance(previous_buddy.distance_to(buddy.position),delta,false,recon.stage()=="hurt")
+	player_pose.cautious=survivor.crouching
+	player_pose.low=bool(search_point.get("low",false))
+	player_pose.advance(Vector2(survivor.get_real_velocity().x,survivor.get_real_velocity().z).length()*delta,delta,not search_point.is_empty(),state.bleed>0)
+	if player_pose.armed or survivor.focusing:
 		survivor.model.rotation.y = survivor.yaw.rotation.y
-	held.global_position = player_pose.forearms[1].to_global(Vector3(-.013,-.31,-.14))
+	var hand := player_pose.hand_transform()
+	held.global_position = hand.origin + hand.basis.y*.055
+	if not player_pose.armed:
+		held.global_basis = hand.basis * Basis(Vector3.RIGHT,PI*.5)
+	else:
+		held.global_basis = survivor.yaw.global_basis
 	if guest.visible:
 		var previous := guest.position
 		guest_wait-=delta
@@ -882,18 +1415,15 @@ func _physics_process(delta: float) -> void:
 		if state.home_owned:
 			notice(dispatch_summary(),4.0)
 			audio.play_at("radio",survivor.position)
-	footsteps-=delta
-	if survivor.moving and footsteps<=0:
-		footsteps=.44
-		audio.play_at("step",survivor.position)
-		make_noise(survivor.position,2.5 if state.leader==0 else 3.7)
+	soundscape(delta)
 	notice_time-=delta
 	if notice_time<=0:
 		ui.message.text=""
 	refresh_wait-=delta
 	if refresh_wait<=0:
 		refresh_wait=.14
-		district.set_time(state.clock/state.watch_seconds())
+		refresh_weather()
+		update_pressure(.14)
 		if not district.spot_lights.is_empty() and state.events.has("power/%d"%state.watch):
 			district.spot_lights[0].show()
 			district.spot_lights[0].light_energy=1.55
@@ -909,27 +1439,40 @@ func _process(_delta: float) -> void:
 	if page!="field" or not is_instance_valid(player_pose):
 		return
 	var camera := survivor.arm.get_child(0) as Camera3D
+	ui.show_marker(camera)
 	var eye := camera.global_position
 	var shoulder := survivor.global_position+Vector3.UP*1.36
-	player_pose.visible = eye.distance_to(shoulder)>.57
-	held.visible = player_pose.visible
+	held.visible = state.bleed<=0 and search_point.is_empty()
 	if buddy.visible and is_instance_valid(buddy_pose):
 		var center := buddy.global_position+Vector3.UP*1.42
 		var nearest := Geometry3D.get_closest_point_to_segment(center,eye,shoulder)
-		buddy_pose.visible = nearest.distance_squared_to(center)>.46
+		buddy_pose.soft_occlusion(nearest.distance_to(center),_delta)
 	if guest.visible:
 		var center := guest.global_position+Vector3.UP*1.42
 		var nearest := Geometry3D.get_closest_point_to_segment(center,eye,shoulder)
-		guest_pose.visible = nearest.distance_squared_to(center)>.46
+		guest_pose.soft_occlusion(nearest.distance_to(center),_delta)
 
 func update_buddy(delta: float) -> void:
-	var dist := buddy.position.distance_to(survivor.position)
+	var destination:Vector3=survivor.position if survivor.position.y<2 else District.CENTERS[2]+District.Quarter.FLOOR_PORTAL
+	var dist := buddy.position.distance_to(destination)
+	if dist<2.2 and survivor.position.y<2 and state.bleed<=0:
+		var to_side:=survivor.yaw.global_basis.x*float(-survivor.shoulder_side)
+		var shoulder_line:=survivor.camera.global_position
+		shoulder_line.y=buddy.position.y
+		var gap:=buddy.position.distance_to(Geometry3D.get_closest_point_to_segment(buddy.position,shoulder_line,Vector3(destination.x,buddy.position.y,destination.z)))
+		if gap<.91:
+			var offset:=destination+to_side*1.24-survivor.forward()*.71
+			offset.y=buddy.position.y
+			if district.clear_line(buddy.position,offset,.62) and district.clear_line(buddy.position,offset,1.24):
+				buddy.position=buddy.position.move_toward(offset,delta*2.25)
+				buddy_wait=0
+				return
 	if dist<1.55:
 		return
 	buddy_wait-=delta
 	if buddy_wait<=0 or buddy.position.distance_to(buddy_goal)<.23:
 		buddy_wait=.27
-		buddy_goal=district.route(buddy.position,survivor.position)
+		buddy_goal=district.route(buddy.position,destination)
 	var direction := buddy_goal-buddy.position
 	direction.y=0
 	if direction.length_squared()>.015:

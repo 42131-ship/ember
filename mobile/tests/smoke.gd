@@ -13,6 +13,7 @@ func _initialize() -> void:
 
 
 func run() -> void:
+	root.size=Vector2i(1152,648)
 	level = MAIN.instantiate() as Slice
 	root.add_child(level)
 	await frames(5)

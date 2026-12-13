@@ -1,0 +1,13 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/street/surfaces/CourierHair.png" id="1"]
+
+[resource]
+albedo_color = Color(0.34, 0.27, 0.22, 1)
+albedo_texture = ExtResource("1")
+roughness = 0.9
+texture_filter = 5
+vertex_color_use_as_albedo = true
+transparency = 2
+alpha_scissor_threshold = 0.35
+cull_mode = 2

@@ -79,7 +79,19 @@ def fit_shop(m,kind):
     h=[0,6.64,12.25,3.50,6.75,4.15][kind];w,d=13.5,11.1
     ext=["","Brick","Stucco","Stucco","Tiles","Cement"][kind]
     m.box(0,.055,0,16.2,.09,14.9,"Cement",.82)
-    m.box(0,h*.5,-5.50,w,h,.36,ext)
+    if kind==1:
+        # 卸货口横跨局部 x=2.4 到 5.6，和 Godot 后墙的碰撞缺口对应。
+        m.box(-2.175,h*.5,-5.50,9.15,h,.36,ext)
+        m.box(6.175,h*.5,-5.50,1.15,h,.36,ext)
+        m.box(4,(h+2.55)*.5,-5.50,3.2,h-2.55,.36,ext)
+        m.box(4,2.67,-5.77,3.50,.24,.32,"Oxide")
+        m.box(4,2.95,-6.06,3.80,.09,1.08,"Iron")
+        for post in [2.35,5.65]:
+            m.box(post,1.30,-5.68,.13,2.60,.22,"Enamel")
+            for stripe in [.48,.90,1.32]:
+                m.box(post,stripe,-5.81,.14,.14,.04,"Saffron")
+    else:
+        m.box(0,h*.5,-5.50,w,h,.36,ext)
     for side in [-1,1]:
         m.box(side*6.75,h*.5,0,.36,h,d,ext)
         m.box(side*6.95,.46,0,.13,.85,d,"Brick" if kind!=4 else "TileGreen",.86)
@@ -108,7 +120,11 @@ def fit_shop(m,kind):
             m.box(side*6.56,(h+2.9)/2,5.62,.24,h-2.9,.30,"Cement",.84)
     parapet(m,w,d,h)
     # 后墙、内侧窗下墙裙和墙边货架；中轴留给角色、摄像机和交互。
-    m.box(0,.60,-5.29,13.14,1.15,.035,"TileGreen" if kind==4 else "Brick",.70)
+    if kind==1:
+        m.box(-2.085,.6,-5.29,8.97,1.15,.035,"Brick",.70)
+        m.box(6.085,.6,-5.29,.97,1.15,.035,"Brick",.70)
+    else:
+        m.box(0,.60,-5.29,13.14,1.15,.035,"TileGreen" if kind==4 else "Brick",.70)
     for side in (-1,1):
         m.box(side*6.54,.60,0,.037,1.16,10.65,"TileGreen" if kind==4 else "Cement",.72)
     for x in [-3.4,3.4]:
@@ -143,9 +159,11 @@ def fit_shop(m,kind):
                 for k in range(6):
                     if (k+round(height*10))%3:
                         m.box(side*6.02,height+.20,-3.35+k*.55,.33,.31,.27,"Canvas",m.rng.uniform(.6,1))
-        m.box(-4.3,.42,-4.66,2.48,.76,.78,"Ivory",.87)
-        m.box(-4.3,.83,-4.66,2.40,.06,.71,"Glass")
-        for x,z,length,h in [(-1.85,-1.37,2.97,1.68),(4.69,2.21,1.80,1.52)]:
+        # 后仓这片墙前留给可搜的存粮格。
+        m.box(-4.35,2.24,-5.24,2.92,.14,.28,"Steel")
+        for k in range(5):
+            notices(m,-4.9+k*.34,1.89,-5.21,k,.28,.36)
+        for x,z,length,h in [(-1.85,-.87,2.02,1.68),(4.69,2.21,1.80,1.52)]:
             for level in (0.20,.66,1.11,h):
                 m.box(x,level,z,.73,.055,length,"Ivory",.81)
                 m.box(x-.365,level+.045,z,.027,.086,length,"Oxide",.84)
@@ -394,11 +412,22 @@ def water_tower(m):
     for y in [12.38,13.98,15.52]:m.tube((0,y,0),(0,y+.09,0),3.51,"Oxide",sides=32)
     m.tube((.68,0,0),(.68,11.7,0),.29,"Steel",sides=12)
 
+def tin_chime(m):
+    # 罐身用薄亮边和旧漆带分层，在夜色里也能看清横跨门洞的绳。
+    m.cable((-1.58,0,0),(1.58,.05,0),.14,.014,"Canvas",12)
+    for i,x in enumerate([-.94,-.49,.05,.50,1.06]):
+        y=-.12*(1-(x/1.58)**2)+.025
+        drop=.16+.075*(i%3)
+        m.tube((x,y,0),(x+.025,y-drop,.03),.009,"Canvas",sides=5)
+        for height,r,mat in [(0,.079,"Steel"),(.038,.077,"Oxide"),(.097,.078,"Iron"),(.15,.080,"Steel")]:
+            m.tube((x+.025,y-drop-height,.03),(x+.029,y-drop-height-.04,.03),
+                   r,mat,sides=12)
+
 builders=[("oil_station",gas_station),("department_store",lambda m:fit_shop(m,1)),
           ("walkup",lambda m:fit_shop(m,2)),("corner_store",lambda m:fit_shop(m,3)),
           ("health_station",lambda m:fit_shop(m,4)),("road_depot",lambda m:fit_shop(m,5)),
           ("housing_block",background_block),("gutter_debris",borough_fittings),
-          ("utility_span",street_wires),("water_tower",water_tower),("lane_house",lane_house)]
+          ("utility_span",street_wires),("water_tower",water_tower),("lane_house",lane_house),("tin_chime",tin_chime)]
 for k,(name,builder) in enumerate(builders):
     batch=Batch(311+k);builder(batch);model=batch.object(name)
     export_nodes(name,[model],((k%3)*23,(k//3)*24))

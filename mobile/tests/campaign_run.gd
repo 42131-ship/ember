@@ -25,16 +25,21 @@ func frames(count: int) -> void:
 
 func run() -> void:
 	mode_standard = "--standard" in OS.get_cmdline_user_args()
+	var run_id:=314159
+	for value in OS.get_cmdline_user_args():
+		if value.begins_with("--seed="):
+			run_id=maxi(1,value.get_slice("=",1).to_int())
+	print("SEED ",run_id)
 	game=preload("res://campaign.tscn").instantiate()
 	game.state.save_path=path
 	root.add_child(game)
 	await frames(3)
 	check(game.page=="title","标题是游戏入口")
 	game.quick_start = not mode_standard
-	game.start_run(true,314159)
+	game.start_run(true,run_id)
 	await frames(3)
-	check(game.state.seed_value==314159 and game.enemies.size()==10,"建立固定种子周目")
-	check(not game.player_pose.joints.has(null) and not game.enemies[0].figure.joints.has(null),"Blender 人物和感染者的四个步态关节")
+	check(game.state.seed_value==run_id and game.enemies.size()>=8,"建立固定种子周目")
+	check(game.player_pose.right_hand>=0 and game.player_pose.skeleton.get_bone_count()>=20 and game.enemies[0].figure.skeleton.get_bone_count()>=50 and game.enemies[0].figure.clips.has_animation("rush"),"幸存者蒙皮骨架、持械手骨与感染者步态关节")
 	await walk_use(District.BASE+Vector3(-2,0,-2.35),"base")
 	if not check(game.page=="base","走到油站电台"):
 		close_test()
@@ -102,10 +107,7 @@ func run() -> void:
 	other.begin(271828)
 	var same := State.new()
 	same.begin(314159)
-	for i in 8:
-		same.find_cache("比较/%d"%i,"加油站",1,false)
-		other.find_cache("比较/%d"%i,"加油站",1,false)
-	check(same.items!=other.items,"新周目的搜索结果会改变")
+	check(same.events.supplies_v2!=other.events.supplies_v2,"新周目的搜索结果会改变")
 	other.lose_leader()
 	check(not other.crew[0].alive and other.leader==1,"永久失联和领队交接")
 	close_test()
@@ -121,8 +123,7 @@ func standard_patrols(watch: int) -> bool:
 		var did: int = task
 		while game.dispatch_index()<did:
 			var restocked := false
-			for site in range(1,6):
-				var id := "%s/%d"%[District.NAMES[site],3+watch]
+			for id in ["S1-1","S2-1","S4-1","S10-1","S6-1","S5-1"]:
 				if not game.state.opened.has(id):
 					if not check(await visit_case(lookup(id)),"补充据点物资 "+id):
 						return false
@@ -150,7 +151,7 @@ func standard_patrols(watch: int) -> bool:
 
 func fight() -> void:
 	var best
-	var nearest := 2.05
+	var nearest := 1.86
 	for enemy in game.enemies:
 		var d := game.survivor.position.distance_to(enemy.position)
 		if d<nearest and enemy.visible_from(game.survivor.position+Vector3.UP,enemy.position+Vector3.UP):
@@ -168,6 +169,8 @@ func walk(goal: Vector3) -> bool:
 	var index := 0
 	var last_pos := game.survivor.position
 	for tick in 6600:
+		if game.page=="pause":
+			await process_frame
 		if game.page!="field":
 			break
 		var pos := game.survivor.position
@@ -208,16 +211,50 @@ func walk_use(goal: Vector3, expected: String) -> bool:
 	return true
 
 func visit_case(point: Dictionary) -> bool:
-	if not await walk(point.pos+Vector3(0,0,1.10)):
+	# 站在能看清正面的空地，避免走进斜倒货架、墙体或另一个陈列柜。
+	var destination:=Vector3.INF
+	var score:=INF
+	var at:Vector3=point.pos
+	var cell:=Vector2i(roundi(at.x),roundi(at.z))
+	for x in range(cell.x-2,cell.x+3):
+		for z in range(cell.y-2,cell.y+3):
+			var stand:=Vector3(x,0,z)
+			var cost:=stand.distance_to(at+Vector3(0,0,1))
+			if cost>=score or stand.distance_to(at)>1.62 or game.district.navigation.is_point_solid(Vector2i(x,z)):
+				continue
+			if game.district.clear_line(stand,at):
+				destination=stand
+				score=cost
+	if not destination.is_finite():
+		printerr("找不到落脚点 ",point.id)
 		return false
-	for tick in 430:
+	if not await walk(destination):
+		return false
+	var started_search:=""
+	var attempts:=0
+	for tick in 850:
+		if not game.search_point.is_empty() and started_search!=game.search_point.id:
+			started_search=game.search_point.id
+			attempts+=1
+		elif game.search_point.is_empty():
+			started_search=""
 		if game.state.opened.has(point.id):
+			if attempts>1:
+				print("重新搜寻 ",point.id," 开始搜寻次数 ",attempts)
 			return true
 		fight()
-		if tick%12==0 and game.search_point.is_empty():
+		if game.page=="swap":
+			game.choose("field")
+			return true
+		if tick%60==0 and game.survivor.position.distance_to(at)>1.81:
+			if not await walk(destination):
+				return false
+		if tick%12==0 and game.search_point.is_empty() and game.attack_wait<=0:
+			var facing:Vector3=point.pos-game.survivor.position
+			game.survivor.yaw.rotation.y=atan2(-facing.x,-facing.z)
 			game.queue_action(&"interact")
 		await physics_frame
-	printerr("搜刮失败 ",point.id," 交互 ",game.find_focus()," 页面 ",game.page)
+	printerr("搜刮失败 ",point.id," 交互 ",game.find_focus()," 页面 ",game.page," 目标 ",point.pos," 站位 ",destination," 实际 ",game.survivor.position," HP ",game.state.hp," 交互提示 ",game.ui.hint.text," 对象 ",game.enemies.size()," 尝试 ",attempts," 进度 ",game.search_elapsed," 伤情 ", game.state.bleed)
 	return false
 
 func close_test() -> void:

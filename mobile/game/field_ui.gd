@@ -35,6 +35,14 @@ var scroll_at := 0
 var dragged := false
 var watch_number := 1
 var serif := SystemFont.new()
+const Chart=preload("res://game/trail_chart.gd")
+var rings:=Chart.new()
+var map_page:Chart
+var pin_buttons:Array[Button]=[]
+var pockets:Array[Button]=[]
+var vignette:=TextureRect.new()
+var reticle:Label
+var task_point:=Vector3.INF
 
 func _ready() -> void:
 	touch_mode = OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
@@ -48,6 +56,26 @@ func _ready() -> void:
 	safe.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var edge:=GradientTexture2D.new()
+	edge.fill=GradientTexture2D.FILL_RADIAL
+	edge.fill_from=Vector2(.5,.49)
+	edge.fill_to=Vector2(1,1)
+	edge.width=192
+	edge.height=108
+	edge.gradient=Gradient.new()
+	edge.gradient.offsets=PackedFloat32Array([0,.42,.8,1])
+	edge.gradient.colors=PackedColorArray([Color(1,1,1,0),Color(1,1,1,0),Color(1,1,1,.41),Color(1,1,1,.75)])
+	vignette.texture=edge
+	vignette.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	vignette.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	vignette.modulate=Color("#111d198c")
+	hud.add_child(vignette)
+	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	reticle=caption("◇",22,BRASS)
+	reticle.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	reticle.size=Vector2(42,34)
+	hud.add_child(reticle)
+	reticle.hide()
 	var briefing := VBoxContainer.new()
 	hud.add_child(briefing)
 	briefing.position = Vector2(30,22)
@@ -90,8 +118,8 @@ func _ready() -> void:
 	life = meter(BRASS,5)
 	vitals.add_child(life)
 	hud.add_child(prompt)
-	prompt.anchor_left = .26
-	prompt.anchor_right = .74
+	prompt.anchor_left = .23
+	prompt.anchor_right = .75
 	prompt.anchor_top = 1
 	prompt.anchor_bottom = 1
 	prompt.offset_top = -119
@@ -116,6 +144,26 @@ func _ready() -> void:
 	message.offset_bottom = -16
 	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for i in 2:
+		var button:=Button.new()
+		decorate_button(button)
+		button.add_theme_font_size_override("font_size",15)
+		button.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		button.clip_text=true
+		button.add_theme_constant_override("icon_max_width",36)
+		button.pressed.connect(choice.emit.bind("pouch/%d"%i))
+		hud.add_child(button)
+		button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+		button.offset_left=26
+		button.offset_right=169
+		button.offset_top=-295+i*56
+		button.offset_bottom=button.offset_top+48
+		button.hide()
+		pockets.append(button)
+	hud.add_child(rings)
+	rings.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rings.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	rings.hud_only=true
 	hud.add_child(touch)
 	safe.add_child(overlay)
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -182,11 +230,29 @@ func decorate_button(button: Button) -> void:
 	focus_style.border_width_bottom = 1
 	button.add_theme_stylebox_override("focus",focus_style)
 
+func show_pockets(state) -> void:
+	for i in 2:
+		var button:Button=pockets[i]
+		button.visible=state.bleed<=0 and i<state.events.pockets.size()
+		if button.visible:
+			var index:int=state.events.pockets[i]
+			button.text=(" " if touch_mode else "%d  "%(i+1))+state.item_title(state.items[index])
+		touch.pocket_count=state.events.pockets.size() if state.bleed<=0 else 0
+
+func show_marker(camera:Camera3D) -> void:
+	reticle.visible=task_point.is_finite() and not camera.is_position_behind(task_point)
+	if not reticle.visible:
+		return
+	var p:=camera.unproject_position(task_point)-safe.global_position
+	reticle.visible=Rect2(Vector2(24,80),safe.size-Vector2(48,214)).has_point(p)
+	reticle.position=p-reticle.size*.5
+
 func show_vitals(active: bool, hp: int, infection: int, weapon: String, ammo: int) -> void:
 	vitals.visible = active
+	vignette.modulate=Color("#741e18e3") if hp<=25 else Color("#431715b4") if hp<=45 or infection>=65 else Color("#101c1a8c")
 	if not active:
 		return
-	vitals.offset_top = -235 if touch_mode else -88
+	vitals.offset_top = -337 if touch_mode else -88
 	vitals.offset_bottom = vitals.offset_top + 64
 	stats.text = "%s%s\n生命 %d　感染 %d%%" % [weapon, "　× %d"%ammo if ammo>=0 else "", hp, infection]
 	var critical := hp<=35 or infection>=70
@@ -206,6 +272,8 @@ func show_prompt(value: String, fraction: float, actionable: bool, verb := "交�
 
 func menu(title: String, description: String, cover := false) -> void:
 	first_button = null
+	map_page=null
+	pin_buttons.clear()
 	menu_finger = -1
 	pressed_button = null
 	for item in overlay.get_children():
@@ -298,7 +366,7 @@ func paragraph(value: String) -> void:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(label)
 
-func option(id: String, value: String, disabled := false) -> void:
+func option(id: String, value: String, disabled := false, container: Container=null) -> Button:
 	var button := Button.new()
 	button.set_meta("choice",id)
 	button.text = value
@@ -307,11 +375,29 @@ func option(id: String, value: String, disabled := false) -> void:
 	decorate_button(button)
 	button.disabled = disabled
 	button.pressed.connect(func(): choice.emit(id))
-	body.add_child(button)
+	(container if container else body).add_child(button)
 	if not disabled and first_button==null:
 		first_button = button
 		if not touch_mode:
 			button.grab_focus()
+	return button
+
+func map_display(game) -> void:
+	header.hide()
+	map_page=Chart.new()
+	map_page.clip_contents=true
+	map_page.atlas=game.atlas
+	map_page.floor_id=game.map_floor
+	map_page.hero=game.survivor.position
+	map_page.heading=game.survivor.yaw.rotation.y
+	map_page.marks=game.state.events.chalk
+	map_page.now=game.state.played
+	overlay.add_child(map_page)
+	map_page.anchor_left=.045
+	map_page.anchor_right=.445
+	map_page.anchor_top=.095
+	map_page.anchor_bottom=.895
+	map_page.mouse_filter=Control.MOUSE_FILTER_IGNORE
 
 func field() -> void:
 	menu_finger=-1
@@ -323,17 +409,30 @@ func field() -> void:
 
 func button_at(at: Vector2) -> Button:
 	if not overlay.visible:
+		for button in pockets:
+			if button.visible and button.get_global_rect().has_point(at):
+				return button
 		if inventory_button.get_global_rect().has_point(at):
 			return inventory_button
 		return null
+	if is_instance_valid(map_page) and map_page.get_global_rect().has_point(at):
+		for i in mini(pin_buttons.size(),map_page.choices.size()):
+			if at.distance_to(map_page.global_position+map_page.choices[i])<26:
+				return pin_buttons[i]
 	if not is_instance_valid(scroll) or not scroll.get_global_rect().has_point(at):
 		return null
-	for widget in body.get_children():
-		if widget is Button and not widget.disabled and widget.get_global_rect().has_point(at):
+	for widget in body.find_children("*","Button",true,false):
+		if widget.is_visible_in_tree() and not widget.disabled and widget.get_global_rect().has_point(at):
 			return widget
 	return null
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed and overlay.visible and is_instance_valid(map_page) and map_page.get_global_rect().has_point(event.position):
+		var pin:=button_at(event.position)
+		if is_instance_valid(pin):
+			get_viewport().set_input_as_handled()
+			pin.pressed.emit()
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			if menu_finger!=-1:

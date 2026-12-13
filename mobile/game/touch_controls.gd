@@ -5,8 +5,8 @@ signal acted(action: StringName)
 
 const RADIUS := 47.0
 const BUTTON_RADIUS := 35.0
-const ACTIONS := [&"interact", &"attack", &"dodge"]
-const CAPTIONS := ["交互", "挥击", "闪避"]
+const ACTIONS := [&"interact", &"attack", &"dodge", &"focus", &"shoulder", &"map"]
+const CAPTIONS := ["交互", "挥击", "闪避", "聚焦", "换肩", "地图"]
 
 var motion := Vector2.ZERO
 var move_finger := -1
@@ -18,6 +18,7 @@ var attack_finger := -1
 var interact_ready := false
 var interact_caption := "交互"
 var fingers := {}
+var pocket_count:=0
 
 
 func _ready() -> void:
@@ -41,7 +42,9 @@ func reset_input() -> void:
 
 
 func button_position(index: int) -> Vector2:
-	const OFFSETS := [Vector2(65, 142), Vector2(65, 54), Vector2(155, 58)]
+	if index==5:
+		return Vector2(size.x-189,43)
+	const OFFSETS := [Vector2(65, 142), Vector2(65, 54), Vector2(155, 58), Vector2(150,146),Vector2(63,228)]
 	return size - OFFSETS[index]
 
 
@@ -64,6 +67,8 @@ func _input(event: InputEvent) -> void:
 				queue_redraw()
 			elif event.index == view_finger:
 				view_finger = -1
+			return
+		if pocket_count>0 and Rect2(26,size.y-295,143,56*pocket_count).has_point(event.position):
 			return
 		if event.position.y < 72 and event.position.x > size.x-146:
 			return
@@ -89,7 +94,7 @@ func _input(event: InputEvent) -> void:
 			var offset: Vector2 = (event.position - stick_origin) / RADIUS
 			motion = offset.limit_length() if offset.length_squared() > 0.015 else Vector2.ZERO
 			queue_redraw()
-		elif event.index == view_finger:
+		elif event.index == view_finger or event.index==fingers.get(3,-1):
 			looked.emit(event.relative)
 
 
@@ -111,6 +116,19 @@ func glyph(index: int, p: Vector2, tint: Color) -> void:
 		2:
 			path = PackedVector2Array([Vector2(-9,7),Vector2(-1,-3),Vector2(-8,-7)])
 			draw_polyline(PackedVector2Array([p+Vector2(0,8),p+Vector2(9,-2),p+Vector2(2,-7)]),tint,2,true)
+		3:
+			for x in [-1,1]:
+				for y in [-1,1]:
+					draw_line(p+Vector2(x*11,y*10),p+Vector2(x*5,y*10),tint,2,true)
+					draw_line(p+Vector2(x*11,y*10),p+Vector2(x*11,y*4),tint,2,true)
+			draw_circle(p,2.4,tint)
+			return
+		4:
+			path=PackedVector2Array([Vector2(-6,-6),Vector2(-12,0),Vector2(-6,6),Vector2(-12,0),Vector2(12,0),Vector2(6,-6),Vector2(12,0),Vector2(6,6)])
+		5:
+			path=PackedVector2Array([Vector2(-12,-8),Vector2(-4,-11),Vector2(4,-7),Vector2(12,-10),Vector2(12,8),Vector2(4,11),Vector2(-4,7),Vector2(-12,10),Vector2(-12,-8)])
+			for sign_x in [-1,1]:
+				draw_line(p+Vector2(sign_x*4,-8),p+Vector2(sign_x*4,7),tint,1.4)
 	for n in path.size():
 		path[n] += p
 	draw_polyline(path,tint,2,true)
@@ -131,5 +149,5 @@ func _draw() -> void:
 		draw_circle(p,BUTTON_RADIUS,Color("#4c483bef") if active else Color("#171a17a8"),true,-1,true)
 		draw_arc(p,BUTTON_RADIUS,0,TAU,52,Color(tint,.94 if active or (index==0 and interact_ready) else .51),2 if active else 1.4,true)
 		glyph(index,p+Vector2(0,-8),tint)
-		var label: String = [interact_caption,attack_caption,CAPTIONS[2]][index]
+		var label: String = interact_caption if index==0 else (attack_caption if index==1 else CAPTIONS[index])
 		draw_string(font,p+Vector2(-31,20),label,HORIZONTAL_ALIGNMENT_CENTER,62,15,tint)

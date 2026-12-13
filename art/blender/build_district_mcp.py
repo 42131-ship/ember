@@ -15,7 +15,7 @@ from mcp.client.stdio import stdio_client
 
 async def build(blender, server, collection):
     folder = Path(__file__).resolve().parent
-    architecture = collection == "street"
+    architecture = collection in ("street", "quarter", "survivors")
     mesh_dir = folder.parents[1] / "mobile" / "assets" / ("street/models" if architecture else "district")
     mesh_dir.mkdir(parents=True, exist_ok=True)
     with socket.socket() as probe:
@@ -62,9 +62,13 @@ async def build(blender, server, collection):
                     if "EmberWorkshop" not in before:
                         raise RuntimeError(before[:800])
                     print("MCP_SCENE_CONNECTED", flush=True)
-                    blend_file = folder / ("street.blend" if architecture else "district.blend")
+                    blend_file = folder / (collection+".blend")
                     code = "EXPORT_DIR = " + repr(str(mesh_dir)) + "\nBLEND_FILE = " + repr(str(blend_file)) + "\n"
                     scripts = ["street_mesh.py", "street_architecture.py", "street_figures.py"] if architecture else ["district_models.py"]
+                    if collection=="quarter":
+                        scripts=["street_mesh.py", "quarter_models.py"]
+                    if collection=="survivors":
+                        scripts=["bind_survivors.py"]
                     code += "\n".join((folder / name).read_text(encoding="utf-8") for name in scripts)
                     result = await call("execute_blender_code", code=code, user_prompt="制作并导出余烬手游的城郊模型")
                     if "EMBER_MODELS_READY" not in result:
@@ -83,6 +87,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--blender", required=True)
     parser.add_argument("--server", default=shutil.which("blender-mcp"))
-    parser.add_argument("--collection", choices=["district", "street"], default="district")
+    parser.add_argument("--collection", choices=["district", "street", "survivors", "quarter"], default="district")
     args = parser.parse_args()
     asyncio.run(build(args.blender, args.server, args.collection))

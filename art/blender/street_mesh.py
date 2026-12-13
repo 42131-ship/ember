@@ -9,6 +9,12 @@ from mathutils import Vector
 out = Path(EXPORT_DIR)
 street = out.parent
 catalog = json.loads((street / "finishes/catalog.json").read_text("utf8"))
+catalog["ShopPrint"]=("neighbourhood","#ffffff",1,0)
+catalog["Traces"]=("traces","#ffffff",1,0)
+for key,color,scale in [("Transit","#739783",.66),("Satchel","#c0a780",.55),("Selvedge","#d3bb91",.36),("WetHair","#413a33",.26),("Stained","#936457",.38)]:
+    catalog[key]=("cloth",color,scale,.48)
+for extra in ["Courier","Medic","Mature","CourierHair"]:
+    catalog[extra]=(extra,"#594635" if extra=="CourierHair" else "#ece8df",1,0)
 bpy.context.preferences.filepaths.save_version = 0
 if bpy.context.scene.name != "EmberWorkshop":
     raise RuntimeError("需要独立的余烬建模场景")
@@ -175,17 +181,22 @@ def finish_blend():
         if key not in textures:
             img=bpy.data.images.load(str(street/"surfaces"/name),check_existing=True)
             img.colorspace_settings.name="Non-Color" if linear else "sRGB"
-            img.pack();textures[key]=img
+            img.pack()
+            # 内嵌纹理的文件名也使用相对路径，方便在其他电脑解包。
+            img.use_fake_user=True
+            for packed in img.packed_files:
+                packed.filepath=bpy.path.relpath(img.filepath,start=str(Path(BLEND_FILE).parent))
+            textures[key]=img
         return textures[key]
     for name,(source,hexcol,scale,strength) in catalog.items():
         mat=mats[name];nodes=mat.node_tree.nodes;links=mat.node_tree.links
         bsdf=next(n for n in nodes if n.type=="BSDF_PRINCIPLED")
         if not source:continue
-        tex=nodes.new("ShaderNodeTexImage");tex.image=image(source+(".png" if source in ("marks","foliage") else ".jpg"))
+        tex=nodes.new("ShaderNodeTexImage");tex.image=image(source+(".png" if source in ("marks","foliage","CourierHair","traces") else ".jpg"))
         mix=nodes.new("ShaderNodeMixRGB");mix.blend_type="MULTIPLY";mix.inputs[0].default_value=1
         mix.inputs[2].default_value=mat.diffuse_color
         links.new(tex.outputs["Color"],mix.inputs[1]);links.new(mix.outputs[0],bsdf.inputs["Base Color"])
-        if source in ("marks","foliage"): links.new(tex.outputs["Alpha"],bsdf.inputs["Alpha"])
+        if source in ("marks","foliage","CourierHair","traces"): links.new(tex.outputs["Alpha"],bsdf.inputs["Alpha"])
         if strength:
             normal=nodes.new("ShaderNodeTexImage");normal.image=image(source+"_n.jpg",True)
             bump=nodes.new("ShaderNodeNormalMap");bump.inputs["Strength"].default_value=strength

@@ -42,7 +42,7 @@ func tap(widget: Control) -> void:
 	await settle()
 
 func option(id: String) -> Button:
-	for item in game.ui.body.get_children():
+	for item in game.ui.body.find_children("*","Button",true,false):
 		if item.get_meta("choice","")==id:
 			return item
 	return null
@@ -52,6 +52,7 @@ func back() -> void:
 	await settle()
 
 func run() -> void:
+	root.size=Vector2i(1152,648)
 	game = preload("res://campaign.tscn").instantiate()
 	game.state.save_path = save_path
 	root.add_child(game)
@@ -87,7 +88,48 @@ func run() -> void:
 	for i in 35:
 		await physics_frame
 	verify(ammo==game.state.bag[4],"松开后弹药停止消耗")
-	game.state.items = range(game.state.TOOLS.size())
+	game.state.items = [0,"小瓶水","防雨外套"]
+	game.state.events.pockets = [0,1]
+	game.state.infection = 18
+	game.refresh_hud()
+	await settle()
+	var first:Button=game.ui.pockets[0]
+	var second:Button=game.ui.pockets[1]
+	verify(first.visible and second.visible and first.text.contains("绷带") and second.text.contains("水"),"随身物品按实际顺序显示")
+	var origin:=first.get_global_rect().get_center()
+	press(origin,1,true)
+	drag(origin,origin+Vector2(44,0),1)
+	press(origin+Vector2(44,0),1,false)
+	await settle()
+	verify(game.page=="field" and pad.move_finger==-1 and pad.motion==Vector2.ZERO,"划出随身按钮取消且不抢摇杆")
+	await tap(first)
+	verify(game.page=="item" and game.quick_item and game.item_slot==0,"触摸第一个随身格进入物品页")
+	await back()
+	verify(game.page=="field","系统返回键从随身详情回到街区")
+	press(left,0,true)
+	drag(left,left+Vector2(34,0),0)
+	var tap_pos:=second.get_global_rect().get_center()
+	press(tap_pos,1,true)
+	press(tap_pos,1,false)
+	press(left+Vector2(34,0),0,false)
+	await settle()
+	verify(game.page=="item" and game.item_slot==1 and pad.move_finger==-1 and pad.motion==Vector2.ZERO,"移动中用第二指查看第二格并释放摇杆")
+	await tap(option("use"))
+	verify(game.page=="field" and game.state.infection==6 and game.state.events.pockets==[0] and not second.visible,"饮水后仅扣对应格，自动回到街区")
+	var shortcut:=InputEventKey.new()
+	shortcut.physical_keycode=KEY_1
+	shortcut.pressed=true
+	root.push_input(shortcut,true)
+	await settle()
+	verify(game.page=="item" and game.item_slot==0,"桌面数字键进入随身详情")
+	await back()
+	game.state.bleed=18.0
+	game.refresh_hud()
+	verify(not first.visible and not second.visible and game.ui.hint.text.contains("秒"),"倒地时隐藏快捷格、显示求救时限")
+	game.state.bleed=0.0
+	game.state.events.pockets.clear()
+	game.state.items = range(12)
+	game.refresh_hud()
 	await tap(game.ui.inventory_button)
 	await tap(option("pack"))
 	var item := option("item/0")
@@ -98,8 +140,8 @@ func run() -> void:
 	await settle()
 	verify(game.page=="pack" and game.ui.scroll.scroll_vertical>0,"滑动物品列表取消原按钮")
 	var visible_item: Button
-	for button in game.ui.body.get_children():
-		if str(button.get_meta("choice","")).begins_with("item/") and game.ui.scroll.get_global_rect().encloses(button.get_global_rect()):
+	for button in game.ui.body.find_children("*","Button",true,false):
+		if not button.disabled and str(button.get_meta("choice","")).begins_with("item/") and game.ui.scroll.get_global_rect().encloses(button.get_global_rect()):
 			visible_item = button
 			break
 	verify(visible_item!=null,"滚动后可见完整物品按钮")
@@ -134,7 +176,7 @@ func run() -> void:
 	await tap(option("title_save"))
 	verify(game.page=="title" and game.has_save,"保存并回标题")
 	await tap(option("continue"))
-	verify(game.page=="field" and game.state.items.size()==game.state.TOOLS.size(),"保存后经标题继续读取同一周目")
+	verify(game.page=="field" and game.state.items.size()==12,"保存后经标题继续读取同一周目")
 	game.started=false
 	for suffix in ["",".tmp",".bak"]:
 		if FileAccess.file_exists(save_path+suffix):
