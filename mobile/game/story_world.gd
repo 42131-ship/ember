@@ -8,7 +8,7 @@ const START := Vector3(11.9, .08, 35.6)
 const BAY_DOOR := Vector3(-4.03, .08, 39.20)
 const BAY_INSIDE := Vector3(-4.03, .08, 37.97)
 const INNER_DOOR := Vector3(.50, .08, 34.83)
-const CHAIR_OUTSIDE := Vector3(-4.02, .08, 40.50)
+const CHAIR_OUTSIDE := Vector3(-4.02, .144, 40.50)
 const CHAIR_STOP := Vector3(.65, .08, 32.77)
 const CLINIC := Vector3(16.46, .08, -3.68)
 const SEATS := [
@@ -41,6 +41,7 @@ var tires: Node3D
 var cabin_gate: Node3D
 var cabin_blocker: StaticBody3D
 var panel: MeshInstance3D
+var steam: GPUParticles3D
 var opened := false
 var bus := Vector3(-9.58,.08,26.21)
 
@@ -102,8 +103,7 @@ func prepare_street() -> void:
 	plain_box(Vector3(16.63,.48,21.89),Vector3(1.07,.87,.73),"#494b42")
 	plain_box(Vector3(16.66,1.08,21.90),Vector3(.34,.34,.50),"#a5a594")
 	nameplate("梧桐里  ·  门卫",Vector3(16.72,1.29,22.34),0)
-	bike = model("room_cycle",Vector3(-6.03,.105,26.96),1.29)
-	bike.rotation.z = -1.06
+	bike = model("room_cycle",Vector3(-6.03,.027,26.96),1.29)
 	bike.hide()
 
 func prepare_buildings() -> void:
@@ -111,8 +111,8 @@ func prepare_buildings() -> void:
 	var flat_door := model("room_latch",Vector3(16.67,3.56,16.64),PI)
 	district.collider(flat_door.position+Vector3(-.53,1.19,0),Vector3(1.15,2.38,.12),false)
 	nameplate("202",Vector3(16.18,5.39,16.73),0)
-	model("story_doormat",Vector3(16.14,3.59,17.04))
-	model("story_stool",Vector3(16.86,3.60,17.21))
+	model("story_doormat",Vector3(16.14,3.549,17.04))
+	model("story_stool",Vector3(16.86,3.548,17.21))
 	cabin_gate = model("room_latch",BAY_DOOR+Vector3(-.54,0,0))
 	cabin_gate.position.z -= .04
 	cabin_blocker = district.collider(BAY_DOOR+Vector3(0,1.22,0),Vector3(1.12,2.42,.16),false)
@@ -121,7 +121,7 @@ func prepare_buildings() -> void:
 		plain_box(Vector3(x,1.22,BAY_DOOR.z),extent,"#545b54")
 		district.collider(Vector3(x,1.22,BAY_DOOR.z),extent)
 	district.refuge.light(Vector3(-3.29,2.42,36.42),"#a2bdbe",.72,3.61)
-	var notice_board := plain_box(CLINIC+Vector3(.18,1.18,-.60),Vector3(.55,.44,.018),"#baaa7d")
+	var notice_board := plain_box(CLINIC+Vector3(-.72,1.79,-.921),Vector3(.55,.44,.018),"#baaa7d")
 	nameplate("去小学东门\n不能走的留下门牌",notice_board.position+Vector3(0,.04,.019),0,.00156)
 	var door_panel := plain_box(CLINIC+Vector3(-.72,.83,-.97),Vector3(1.02,1.59,.095),"#3d5756")
 	district.collider(door_panel.position+Vector3.UP*.51,Vector3(1.14,2.61,.10))
@@ -136,19 +136,35 @@ func prepare_buildings() -> void:
 func prepare_props() -> void:
 	fang = person("teacher",Vector3(16.9,.08,33.47),PI*.5)
 	guard = person("guard",Vector3(16.45,.08,21.78),-.68)
-	driver = person("mechanic",bus+Vector3(1.98,0,-.73),-1.34)
-	pupil = person("rider",bus+Vector3(2.11,0,-1.19),-.21)
+	driver = person("mechanic",bus+Vector3(1.98,-.033,-.73),-1.34)
+	pupil = person("rider",bus+Vector3(2.11,.053,-1.19),-.21)
 	nurse = person("nurse",CLINIC+Vector3(-.65,0,-1.54),PI)
-	counter_bags = model("story_takeaway",Vector3(15.60,.92,33.12),1.11)
-	delivery = model("story_takeaway",Vector3(16.86,4.074,17.22),.29)
-	model("room_bottle",Vector3(-3.55,.15,36.87))
-	can = model("room_can",SEATS[15]+Vector3(-.20,.22,-.25),.68)
-	half_can = model("room_can",District.Refuge.RADIO+Vector3(-.30,.89,.63))
-	route_note = model("room_papers",CLINIC+Vector3(.17,.24,-.59))
+	plain_box(Vector3(15.58,.20,33.12),Vector3(.62,.40,.56),"#3b2f25")
+	counter_bags = model("story_takeaway",Vector3(15.60,.40,33.12),1.11)
+	# 老城早点门口的手推早餐车、小凳与清晨热气（第一印象的暖点）。
+	model("story_breakfast",Vector3(15.28,.08,31.50),PI*.5)
+	plain_box(Vector3(15.28,.055,31.52),Vector3(.84,.11,1.56),"#3a2f26")
+	district.collider(Vector3(15.28,.91,31.50),Vector3(.74,1.60,1.34))
+	model("story_stool",Vector3(14.22,.08,30.94),.55)
+	var shop_glow := OmniLight3D.new()
+	shop_glow.position = Vector3(14.74,2.05,32.45)
+	shop_glow.light_color = Color("#ffb166")
+	shop_glow.light_energy = 1.25
+	shop_glow.omni_range = 4.6
+	shop_glow.omni_attenuation = 1.35
+	add_child(shop_glow)
+	steam = steam_puff(Vector3(15.33,1.76,31.75))
+	bulb_string(Vector3(14.78,2.78,30.85),Vector3(14.78,2.78,35.15),7,.16)
+	menu_board(Vector3(14.95,0.0,34.35),-PI*.5+.05)
+	delivery = model("story_takeaway",Vector3(16.86,4.011,17.22),.29)
+	model("room_bottle",Vector3(-3.55,.117,36.87))
+	can = model("room_can",SEATS[15]+Vector3(-.20,.188,-.50),.68)
+	half_can = model("room_can",District.Refuge.RADIO+Vector3(-.79,.8595,.85))
+	route_note = model("room_papers",CLINIC+Vector3(.17,.016,-.59))
 	chair = model("story_wheelchair",CHAIR_OUTSIDE,0)
 	chair.add_child(Art.instance("story_patient"))
 	tires = Node3D.new()
-	tires.position = INNER_DOOR + Vector3(.83,-.015,.62)
+	tires.position = INNER_DOOR + Vector3(.83,-.0245,.62)
 	add_child(tires)
 	for i in 3:
 		var tread := TorusMesh.new()
@@ -161,7 +177,7 @@ func prepare_props() -> void:
 		var layer := MeshInstance3D.new()
 		layer.mesh = tread
 		layer.material_override = material
-		layer.position.y = .13+i*.147
+		layer.position.y = .13+i*.111
 		tires.add_child(layer)
 	for bowl in district.refuge.food:
 		bowl.hide()
@@ -173,7 +189,7 @@ func apply_step(step: int, chair_at: Vector3, chair_yaw: float) -> void:
 	if step == 7:
 		fang.position = Vector3(18.73,.08,33.84)
 	elif step == 8:
-		fang.position = Vector3(22.55,.08,32.53)
+		fang.position = Vector3(22.55,0.0,32.53)
 	else:
 		fang.position = Vector3(16.9,.08,33.47)
 	guard.visible = step <= 6 or step == 18
@@ -216,3 +232,134 @@ func set_chair(at: Vector3, yaw: float) -> void:
 	chair.rotation.y = yaw
 	nurse.position = at + Vector3(0,0,.68).rotated(Vector3.UP,yaw)
 	nurse.rotation.y = yaw
+
+func steam_puff(at: Vector3) -> GPUParticles3D:
+	# 蒸笼上方的热气，不投影、不参与碰撞。
+	var puff := GPUParticles3D.new()
+	puff.position = at
+	puff.amount = 16
+	puff.lifetime = 3.4
+	puff.preprocess = 1.6
+	puff.randomness = .65
+	puff.visibility_aabb = AABB(Vector3(-1.2,-1.0,-1.2),Vector3(2.4,4.2,2.4))
+	var flow := ParticleProcessMaterial.new()
+	flow.direction = Vector3(.1,1,.03)
+	flow.spread = 14.0
+	flow.initial_velocity_min = .16
+	flow.initial_velocity_max = .34
+	flow.gravity = Vector3(.012,.045,0)
+	flow.damping_min = .015
+	flow.damping_max = .05
+	flow.scale_min = .55
+	flow.scale_max = 1.25
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0,0.16,0.6,1.0])
+	fade.colors = PackedColorArray([Color(1,1,1,0),Color(1,1,1,.85),Color(1,1,1,.38),Color(1,1,1,0)])
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = fade
+	flow.color_ramp = ramp
+	puff.process_material = flow
+	var quad := QuadMesh.new()
+	quad.size = Vector2(.52,.52)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_texture = preload("res://assets/street/steam.png")
+	material.albedo_color = Color(.96,.91,.84,.34)
+	material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	material.vertex_color_use_as_albedo = true
+	quad.material = material
+	puff.draw_pass_1 = quad
+	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(puff)
+	return puff
+
+func bulb_string(a: Vector3, b: Vector3, count: int, sag: float) -> void:
+	# 店檐下的一串暖灯泡：细线、玻璃泡和一点光晕。
+	var wire := StandardMaterial3D.new()
+	wire.albedo_color = Color("#211f1b")
+	wire.roughness = .9
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color("#ffd79a")
+	glass.emission_enabled = true
+	glass.emission = Color("#ffb45e")
+	glass.emission_energy_multiplier = 2.2
+	glass.roughness = .3
+	var bulb_mesh := SphereMesh.new()
+	bulb_mesh.radius = .043
+	bulb_mesh.height = .086
+	bulb_mesh.radial_segments = 8
+	bulb_mesh.rings = 4
+	bulb_mesh.material = glass
+	var prev := a
+	for i in range(1, 9):
+		var t := float(i) / 8.0
+		var p := a.lerp(b, t) - Vector3(0, sin(t * PI) * sag, 0)
+		wire_segment(prev, p, wire, .011)
+		prev = p
+	for i in count:
+		var t := (i + .5) / float(count)
+		var p := a.lerp(b, t) - Vector3(0, sin(t * PI) * sag + .07, 0)
+		var bulb := MeshInstance3D.new()
+		bulb.mesh = bulb_mesh
+		bulb.position = p
+		bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(bulb)
+	for z in [31.9, 34.1]:
+		var glow := OmniLight3D.new()
+		glow.position = Vector3(14.74, 2.34, z)
+		glow.light_color = Color("#ffb45e")
+		glow.light_energy = .55
+		glow.omni_range = 2.9
+		glow.omni_attenuation = 1.6
+		add_child(glow)
+
+func wire_segment(p0: Vector3, p1: Vector3, material: Material, radius: float) -> void:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = p0.distance_to(p1)
+	mesh.radial_segments = 5
+	mesh.rings = 1
+	mesh.material = material
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.quaternion = Quaternion(Vector3.UP, (p1 - p0).normalized())
+	mi.position = (p0 + p1) * .5
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+func menu_board(at: Vector3, yaw: float) -> void:
+	# 店门口的立式木菜单，给街角多一层手写招牌的烟火气。
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color("#2b251f")
+	wood.roughness = .93
+	var rim := StandardMaterial3D.new()
+	rim.albedo_color = Color("#6d5a45")
+	rim.roughness = .88
+	var board := MeshInstance3D.new()
+	var face := BoxMesh.new()
+	face.size = Vector3(.64,.88,.045)
+	board.mesh = face
+	board.material_override = wood
+	board.position = at + Vector3(0,.50,0)
+	board.rotation.y = yaw
+	add_child(board)
+	for side in [-1,1]:
+		var leg := MeshInstance3D.new()
+		var foot := BoxMesh.new()
+		foot.size = Vector3(.06,.18,.06)
+		leg.mesh = foot
+		leg.material_override = rim
+		leg.position = at + Vector3(0,.09,side*.22).rotated(Vector3.UP,yaw)
+		add_child(leg)
+	var label := Label3D.new()
+	label.text = "老城早点\n豆浆 · 油条\n包子 · 生煎\n八宝粥"
+	label.font_size = 44
+	label.pixel_size = .0017
+	label.modulate = Color("#eadfc7")
+	label.outline_size = 0
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.position = at + Vector3(-.036,.53,0)
+	label.rotation.y = yaw
+	add_child(label)

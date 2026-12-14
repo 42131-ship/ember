@@ -141,7 +141,7 @@ static func draw(game,page:String) -> void:
 				if d.relief.stage=="open" and key==d.relief.at:txt="互助车"
 				var b:Button=ui.option("track/"+key,("◇ " if d.goal==key else "")+txt,false,paths)
 				b.alignment=HORIZONTAL_ALIGNMENT_CENTER
-				b.add_theme_font_size_override("font_size",16)
+				b.add_theme_font_size_override("font_size",ui.text_px(16))
 				b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			if DIRECTION.has(d.goal):ui.paragraph(DIRECTION[d.goal])
 			if d.relief.stage=="open":ui.paragraph(Story.PLACES[d.relief.at]+"　"+Story.Relief.line(story))

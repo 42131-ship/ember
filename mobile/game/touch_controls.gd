@@ -163,7 +163,7 @@ func _draw() -> void:
 		draw_arc(base,RADIUS+6,arrow.angle()-.58,arrow.angle()+.58,20,brass,3,true)
 		draw_colored_polygon(PackedVector2Array([head,head-arrow*14+side*9,head-arrow*11,head-arrow*14-side*9]),brass)
 		if move_finger<0:
-			draw_string(font,base+Vector2(-55,-76),"向上推" if lesson=="move" and arrow.y<-.95 else "顺箭头推",HORIZONTAL_ALIGNMENT_CENTER,110,17,brass)
+			draw_string(font,base+Vector2(-55,-76),"向上推" if lesson=="move" and arrow.y<-.95 else "顺箭头推",HORIZONTAL_ALIGNMENT_CENTER,110,teach_px(17),brass)
 	for index in ACTIONS.size():
 		if simple and (index!=0 or not interact_ready):continue
 		var p := button_position(index)
@@ -175,4 +175,7 @@ func _draw() -> void:
 		draw_arc(p,BUTTON_RADIUS,0,TAU,52,Color(tint,.94 if active or (index==0 and interact_ready) else .51),2 if active else 1.4,true)
 		glyph(index,p+Vector2(0,-8),tint)
 		var label: String = interact_caption if index==0 else (attack_caption if index==1 else CAPTIONS[index])
-		draw_string(font,p+Vector2(-31,20),label,HORIZONTAL_ALIGNMENT_CENTER,62,15,tint)
+		draw_string(font,p+Vector2(-31,20),label,HORIZONTAL_ALIGNMENT_CENTER,62,teach_px(15),tint)
+
+func teach_px(base: int) -> int:
+	return roundi(base * 1.25) if OS.has_feature("mobile") or DisplayServer.is_touchscreen_available() else base

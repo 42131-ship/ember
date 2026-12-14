@@ -72,6 +72,7 @@ func _ready() -> void:
 	vignette.modulate=Color("#111d198c")
 	hud.add_child(vignette)
 	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bleed_full(vignette)
 	reticle=caption("◇",22,BRASS)
 	reticle.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	reticle.size=Vector2(42,34)
@@ -148,7 +149,7 @@ func _ready() -> void:
 	for i in 2:
 		var button:=Button.new()
 		decorate_button(button)
-		button.add_theme_font_size_override("font_size",15)
+		button.add_theme_font_size_override("font_size",text_px(15))
 		button.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		button.clip_text=true
 		button.add_theme_constant_override("icon_max_width",36)
@@ -183,6 +184,19 @@ func fit_safe_area() -> void:
 		safe.offset_top = area.position.y
 		safe.offset_right = area.end.x - get_viewport().get_visible_rect().end.x
 		safe.offset_bottom = area.end.y - get_viewport().get_visible_rect().end.y
+	if vignette.get_parent() != null:
+		bleed_full(vignette)
+
+func bleed_full(control: Control) -> void:
+	# 压暗/暗角要铺满整块屏幕（包括挖孔安全区外），内容本身仍留在 safe 内。
+	control.offset_left = -safe.offset_left
+	control.offset_top = -safe.offset_top
+	control.offset_right = -safe.offset_right
+	control.offset_bottom = -safe.offset_bottom
+
+func text_px(base: int) -> int:
+	# 手机上的正文略放大一档：520dpi 下 19 逻辑字号只有约 11.5sp。
+	return roundi(base * 1.25) if touch_mode and base <= 20 else base
 
 func skin(color: Color, border := 0, edge := BRASS) -> StyleBoxFlat:
 	var result := StyleBoxFlat.new()
@@ -210,7 +224,7 @@ func caption(value: String, size_px: int, color := PAPER) -> Label:
 	var label := Label.new()
 	label.text = value
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	label.add_theme_font_size_override("font_size",size_px)
+	label.add_theme_font_size_override("font_size",text_px(size_px))
 	label.add_theme_color_override("font_color",color)
 	label.add_theme_color_override("font_shadow_color",Color("#10120ff0"))
 	label.add_theme_constant_override("shadow_offset_y",1)
@@ -219,7 +233,7 @@ func caption(value: String, size_px: int, color := PAPER) -> Label:
 
 func decorate_button(button: Button) -> void:
 	button.custom_minimum_size.y = 50
-	button.add_theme_font_size_override("font_size",19)
+	button.add_theme_font_size_override("font_size",text_px(19))
 	button.add_theme_color_override("font_color",PAPER)
 	button.add_theme_color_override("font_disabled_color",Color("#a4a49a"))
 	button.add_theme_stylebox_override("normal",skin(Color("#242723dc"),1,Color("#807d70")))
@@ -297,6 +311,7 @@ func menu(title: String, description: String, cover := false) -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bleed_full(shade)
 
 	header = VBoxContainer.new()
 	overlay.add_child(header)
@@ -329,7 +344,7 @@ func menu(title: String, description: String, cover := false) -> void:
 	overlay.add_child(scroll)
 	scroll.anchor_left = .065 if cover else .475
 	scroll.anchor_right = .415 if cover else .93
-	scroll.anchor_top = .45 if cover else .115
+	scroll.anchor_top = (.54 if touch_mode else .50) if cover else .115
 	scroll.anchor_bottom = .96 if cover else .915
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true

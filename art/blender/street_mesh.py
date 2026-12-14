@@ -11,7 +11,7 @@ street = out.parent
 catalog = json.loads((street / "finishes/catalog.json").read_text("utf8"))
 catalog["ShopPrint"]=("neighbourhood","#ffffff",1,0)
 catalog["Traces"]=("traces","#ffffff",1,0)
-for key,color,scale in [("Transit","#739783",.66),("Satchel","#c0a780",.55),("Selvedge","#d3bb91",.36),("WetHair","#413a33",.26),("Stained","#936457",.38)]:
+for key,color,scale in [("Transit","#4c6559",.66),("Satchel","#b39c78",.55),("Selvedge","#d3bb91",.36),("WetHair","#413a33",.26),("Stained","#936457",.38)]:
     catalog[key]=("cloth",color,scale,.48)
 for extra in ["Courier","Medic","Mature","CourierHair"]:
     catalog[extra]=(extra,"#594635" if extra=="CourierHair" else "#ece8df",1,0)

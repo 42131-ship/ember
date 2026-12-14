@@ -347,8 +347,6 @@ func room(key: String, place: int, c: Vector3, offsets: Array, yaw:=0.0) -> void
 		elif spec.group.begins_with("D") or spec.group.begins_with("O"):
 			hint="bottle"
 		var obj: Node3D=d.architecture("room_"+hint,at+Vector3.UP*(raised+y)+front*Vector3(.08,0,.23))
-		if fixture=="hooks":
-			obj.position.y=raised+at.y+.045
 		obj.rotation.y=facing+.26
 		p["model"]=obj
 		p["hint_at"]=obj.position

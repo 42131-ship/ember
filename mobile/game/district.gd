@@ -23,6 +23,8 @@ var sun: DirectionalLight3D
 var sky: Environment
 var atmosphere := ShaderMaterial.new()
 var wet_surface := ShaderMaterial.new()
+var grade_material := ShaderMaterial.new()
+var grade_layer: CanvasLayer
 var door_animation: AnimationPlayer
 var door_open := false
 var door_location := BASE + Vector3(5.5,0,-4.0)
@@ -54,9 +56,21 @@ func _ready() -> void:
 	sky.adjustment_contrast=1.12
 	sky.adjustment_saturation=.84
 	sky.fog_sky_affect=.12
+	sky.tonemap_mode=Environment.TONE_MAPPER_FILMIC
+	sky.tonemap_exposure=1.04
 	var world := WorldEnvironment.new()
 	world.environment = sky
 	add_child(world)
+	# 概念图的冷暖对撞：覆盖在 3D 之后、UI（默认 layer 1）之前。
+	grade_material.shader=preload("res://assets/street/grade.gdshader")
+	grade_layer=CanvasLayer.new()
+	grade_layer.layer=0
+	add_child(grade_layer)
+	var grade:=ColorRect.new()
+	grade.material=grade_material
+	grade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	grade_layer.add_child(grade)
+	grade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48,-37,0)
 	sun.light_color = Color("#f2e2cb")
@@ -165,9 +179,9 @@ func dress_streets() -> void:
 		pool.position=Vector3((-1.0 if i%2==0 else 1.0)*(2.5+i%3),.037,54.0-i*9.6)
 		pool.rotation.y=i*.69
 		add_child(pool)
-	prop("waymark",BASE+Vector3(8.0,0,7.0))
-	prop("hydrant",BASE+Vector3(-7.2,0,6.8))
-	prop("pallet",BASE+Vector3(-7.4,0,-5.3))
+	prop("waymark",BASE+Vector3(8.0,.13,7.0))
+	prop("hydrant",BASE+Vector3(-7.2,.13,6.8))
+	prop("pallet",BASE+Vector3(-7.4,.13,-5.3))
 
 func set_time(fraction: float) -> void:
 	var night := smoothstep(.52,.82,fraction)
@@ -175,11 +189,14 @@ func set_time(fraction: float) -> void:
 	var dusk := maxf(dawn,smoothstep(.44,.65,fraction)*(1.0-night))
 	atmosphere.set_shader_parameter("night",night)
 	atmosphere.set_shader_parameter("amber",dusk)
-	sky.fog_light_color=Color("#92a2aa").lerp(Color("#a49987"),dusk*.65).lerp(Color("#354656"),night)
+	grade_material.set_shader_parameter("warmth",clampf(dusk,0.0,1.0))
+	grade_material.set_shader_parameter("night",night)
+	sky.ambient_light_color=Color("#a8bccd").lerp(Color("#b9a489"),dusk*.62).lerp(Color("#33465c"),night)
+	sky.fog_light_color=Color("#8fa3b2").lerp(Color("#d09b70"),dusk*.68).lerp(Color("#2f3f52"),night)
 	var rain := weather.rain
 	var haze := weather.haze
 	var indoors:=weather.inside
-	sky.fog_density=(lerpf(.010,.017,night)+haze*.019+rain*.004)*(.62 if indoors else 1.0)
+	sky.fog_density=(lerpf(.0072,.0125,night)+haze*.012+rain*.004)*(.62 if indoors else 1.0)
 	if indoors:
 		sky.fog_light_color=sky.fog_light_color.lerp(Color("#2a5455"),.67)
 		sky.fog_density+=.011
@@ -188,11 +205,11 @@ func set_time(fraction: float) -> void:
 	wet_surface.set_shader_parameter("rain",rain)
 	wet_surface.set_shader_parameter("night",night)
 	sky.fog_sky_affect=.36+haze*.45
-	sky.ambient_light_energy=lerpf(.56,.238,night)-rain*.055
+	sky.ambient_light_energy=lerpf(.62,.25,night)-rain*.055
 	if indoors:
 		sky.ambient_light_energy*=.72
-	sun.light_color=Color("#f1ddc0").lerp(Color("#ffc58b"),dusk*.78).lerp(Color("#a1bacd"),night)
-	sun.light_energy=lerpf(.66,.115,night)*(1.0-rain*.44-haze*.16)
+	sun.light_color=Color("#f7e7cd").lerp(Color("#ffb066"),dusk*.85).lerp(Color("#9fb9d4"),night)
+	sun.light_energy=lerpf(.74,.13,night)*(1.0-rain*.44-haze*.16)
 	if indoors:
 		sun.light_energy*=.66
 	sun.rotation_degrees=Vector3(lerpf(-37,-14,maxf(dusk,night)),-42,0)
@@ -221,11 +238,11 @@ func build_base() -> void:
 	for x in [-3.8,3.8]:
 		collider(BASE+Vector3(x,.85,1.1),Vector3(.84,1.7,.68))
 	loading_sign(BASE+Vector3(-4.8,2.53,-7.84),"←  百货出口",0)
-	prop("generator",BASE+Vector3(-2.1,0,-3.7))
-	prop("antenna",BASE+Vector3(-2.9,0,-3.75))
-	prop("van",BASE+Vector3(-8.9,0,2.6))
+	prop("generator",BASE+Vector3(-2.1,.13,-3.7))
+	prop("antenna",BASE+Vector3(-2.9,.13,-3.75))
+	prop("van",BASE+Vector3(-8.9,.055,2.6))
 	collider(BASE+Vector3(-8.9,.75,2.6),Vector3(1.9,1.5,3.7))
-	prop("bench",BASE+Vector3(2.3,0,3.9))
+	prop("bench",BASE+Vector3(2.3,.13,3.9))
 	point("home","值班电台",BASE+Vector3(-2.0,0,-3.0),0)
 	point("base","据点物资",BASE+Vector3(2.3,0,3.3),0)
 	var door = preload("res://assets/service_door.glb").instantiate()

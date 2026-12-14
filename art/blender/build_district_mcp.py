@@ -23,7 +23,8 @@ async def build(blender, server, collection):
         port = probe.getsockname()[1]
     init = (
         "import bpy, blender_mcp; "
-        "bpy.context.scene.blendermcp_auto_start_server=False; "
+        "prefs=getattr(bpy.context.preferences.addons.get('blender_mcp'),'preferences',None); "
+        "setattr(prefs,'auto_start_server',False) if prefs is not None and hasattr(prefs,'auto_start_server') else None; "
         "bpy.context.scene.name='EmberWorkshop'; "
         f"bpy.types.blendermcp_server=blender_mcp.BlenderMCPServer(host='127.0.0.1',port={port}); "
         "bpy.types.blendermcp_server.start()"

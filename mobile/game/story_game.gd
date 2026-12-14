@@ -413,7 +413,7 @@ func _process(_delta: float) -> void:
 
 func refresh_weather(force_chapter := -1) -> void:
 	var chapter := Story.chapter(step) if force_chapter < 0 else force_chapter
-	var look: float = [.08,.17,.36,.50,.81][chapter]
+	var look: float = [.06,.17,.36,.52,.62][chapter]
 	var at := survivor.position if playing else cover.position
 	var inside := world.district.quarter.inside(at)
 	world.district.weather.update_weather(206,1,look,at,inside)
