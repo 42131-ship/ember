@@ -34,6 +34,7 @@ var press_at := Vector2.ZERO
 var scroll_at := 0
 var dragged := false
 var watch_number := 1
+var menu_context := ""
 var serif := SystemFont.new()
 const Chart=preload("res://game/trail_chart.gd")
 var rings:=Chart.new()
@@ -303,7 +304,8 @@ func menu(title: String, description: String, cover := false) -> void:
 	header.anchor_right = .42
 	header.anchor_top = .095 if cover else .15
 	header.add_theme_constant_override("separation",8)
-	header.add_child(caption("城 南 电 台　 /　值 守 频 段" if cover else "城 南 电 台　 /　第 %02d 班"%watch_number,15,BRASS))
+	var label := menu_context if not menu_context.is_empty() else ("城 南 电 台　 /　值 守 频 段" if cover else "城 南 电 台　 /　第 %02d 班"%watch_number)
+	header.add_child(caption(label,15,BRASS))
 	var dial := Control.new()
 	dial.custom_minimum_size.y = 21
 	header.add_child(dial)

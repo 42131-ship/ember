@@ -70,9 +70,13 @@ func phase() -> int:
 	return 3
 
 func watch_seconds() -> float:
+	if events.has("city"):
+		return 300.0
 	return 90.0 if bool(events.get("quick",false)) else WATCH_SECONDS
 
 func can_report() -> bool:
+	if events.has("city"):
+		return home_owned and clock>=258.0 and ending.is_empty()
 	var enough_patrols := bool(events.get("quick",false)) or patrol_count()>=2
 	return home_owned and ready_to_report() and enough_patrols and (clock >= watch_seconds() * .86 or events.has("early/%d"%watch))
 
@@ -90,6 +94,8 @@ func needed() -> String:
 	return "返回加油站，在电台提交记录"
 
 func ready_to_report() -> bool:
+	if events.has("city"):
+		return true
 	for index in RECORDS[watch].size():
 		if not papers.has(str(watch) + ":" + str(index)):
 			return false
@@ -226,7 +232,7 @@ func living() -> int:
 func meal_order() -> Array:
 	var order := []
 	for i in crew.size():
-		if crew[i].alive:
+		if crew[i].alive and (not events.has("city") or not i in events.city.breaks):
 			order.append(i)
 	order.sort_custom(func(a,b): return int(crew[a].get("missed",0))>int(crew[b].get("missed",0)))
 	var first := int(events.get("ration_first",-1))
@@ -258,6 +264,8 @@ func allocate_meals() -> void:
 	events["meals/%d"%watch]=events.no_meal.duplicate()
 
 func can_call_early() -> bool:
+	if events.has("city"):
+		return false
 	return home_owned and ready_to_report() and patrol_count()>=2 and not can_report() and int(stock[3])>0
 
 func use_supply(slot: int) -> String:
@@ -323,6 +331,8 @@ func record_leader() -> void:
 	crew[leader]["infection"] = infection
 
 func select_leader(index: int) -> bool:
+	if events.has("city") and (index in events.city.away or index in events.city.breaks):
+		return false
 	if index < 0 or index >= crew.size() or not bool(crew[index].alive):
 		return false
 	record_leader()
@@ -343,11 +353,11 @@ func lose_leader() -> void:
 	shield=0
 	lamp=0
 	for index in crew.size():
-		if bool(crew[index].alive):
+		if bool(crew[index].alive) and (not events.has("city") or index not in events.city.away and index not in events.city.breaks and not (watch==1 and index==int(events.get("sent_water",-1)))):
 			leader = index
 			hp = int(crew[index].hp)
 			infection = int(crew[index].infection)
-			position = Vector3(0, 0.08, 43)
+			position = preload("res://game/refuge.gd").SPAWN if events.has("city") else Vector3(0, 0.08, 43)
 			return
 	ending = "失联"
 

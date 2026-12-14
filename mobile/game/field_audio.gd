@@ -10,7 +10,7 @@ func _ready() -> void:
 	var specs := {"step":[.09,95,0.27],"drag":[.27,74,0.70],"windup":[.32,134,.48],
 		"scream":[.47,338,.24],"swing":[.14,130,.85],"shot":[.23,82,.95],
 		"loot":[.18,490,.13],"radio":[.35,615,.21],"door":[.28,110,.53],"tins":[.77,690,.26],"glass":[.36,1780,.28],"sift":[.57,94,.73],
-		"drip":[.26,540,.14],"cough":[.63,122,.72],"rush":[.24,81,.81],"gust":[1.24,122,.98]}
+		"latch":[.47,162,.31],"tin_roll":[1.56,341,.23],"knock":[.92,186,.25],"drip":[.26,540,.14],"cough":[.63,122,.72],"rush":[.24,81,.81],"gust":[1.24,122,.98]}
 	for id in specs:
 		var p: Array = specs[id]
 		var stream := AudioStreamWAV.new()
@@ -40,6 +40,18 @@ func _ready() -> void:
 				envelope*=.58+.36*sin(t*55)
 			if id=="drip":
 				tone=sin(TAU*(480+285*u)*t)
+			if id=="latch":
+				var t0:=t if t<.14 else t-.14
+				tone=.41*sin(TAU*138*t0)+.21*sin(TAU*680*t0)
+				envelope=exp(-t0*26)*minf(1,t0*430)
+			if id=="tin_roll":
+				var phase:=fmod(11*t-2.8*t*t,1.0)
+				tone=.42*sin(TAU*774*t)+.26*sin(TAU*1378*t)
+				envelope=(.064+exp(-phase*8))*pow(1-u,1.28)*minf(1,t*400)
+			if id=="knock":
+				var elapsed:=t if t<.37 else t-.37
+				tone=.57*sin(TAU*196*elapsed)+.31*sin(TAU*384*elapsed)
+				envelope=exp(-elapsed*20)*minf(1.0,elapsed*650.0)
 			if id=="cough":
 				envelope=sin(minf(1,fmod(t,.31)*4)*PI)*(1-u*.49)
 			if id=="gust":

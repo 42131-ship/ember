@@ -61,6 +61,8 @@ func run() -> void:
 	await tap(option("help"))
 	await back()
 	verify(game.page=="title","系统返回键从操作页返回标题")
+	await tap(option("modes"))
+	verify(game.page=="modes","从其他值守选择独立模式")
 	await tap(option("quick"))
 	verify(game.page=="field" and not game.ui.vitals.visible,"快速值守进入收敛的探索界面")
 	var pad: Control = game.ui.touch

@@ -19,6 +19,19 @@ var interact_ready := false
 var interact_caption := "交互"
 var fingers := {}
 var pocket_count:=0
+var simple:=false:
+	set(value):
+		if simple==value:return
+		simple=value
+		queue_redraw()
+var lesson:=""
+var arrow:=Vector2.ZERO
+
+func teaching(what:String,direction:=Vector2.ZERO) -> void:
+	if lesson==what and arrow.is_equal_approx(direction):return
+	lesson=what
+	arrow=direction
+	queue_redraw()
 
 
 func _ready() -> void:
@@ -73,6 +86,7 @@ func _input(event: InputEvent) -> void:
 		if event.position.y < 72 and event.position.x > size.x-146:
 			return
 		for index in ACTIONS.size():
+			if simple and (index!=0 or not interact_ready):continue
 			if event.position.distance_to(button_position(index)) < BUTTON_RADIUS + 7.0:
 				if fingers.has(index):
 					return
@@ -142,9 +156,20 @@ func _draw() -> void:
 		draw_arc(base,RADIUS,angle-.55,angle+.55,16,rim,1.5,true)
 	draw_circle(base+motion*RADIUS,15,Color("#c5c0ad82"),true,-1,true)
 	var font := get_theme_default_font()
+	var brass:=Color("#ffce84")
+	if lesson in ["move","walk"] and not arrow.is_zero_approx():
+		var side:=arrow.orthogonal()
+		var head:=base+arrow*(RADIUS+19)
+		draw_arc(base,RADIUS+6,arrow.angle()-.58,arrow.angle()+.58,20,brass,3,true)
+		draw_colored_polygon(PackedVector2Array([head,head-arrow*14+side*9,head-arrow*11,head-arrow*14-side*9]),brass)
+		if move_finger<0:
+			draw_string(font,base+Vector2(-55,-76),"向上推" if lesson=="move" and arrow.y<-.95 else "顺箭头推",HORIZONTAL_ALIGNMENT_CENTER,110,17,brass)
 	for index in ACTIONS.size():
+		if simple and (index!=0 or not interact_ready):continue
 		var p := button_position(index)
 		var active := fingers.has(index)
+		if lesson=="interact" and index==0:
+			draw_arc(p,BUTTON_RADIUS+7,0,TAU,54,brass,3,true)
 		var tint := Color("#fad18c") if index==0 and interact_ready else Color("#ebe6d6")
 		draw_circle(p,BUTTON_RADIUS,Color("#4c483bef") if active else Color("#171a17a8"),true,-1,true)
 		draw_arc(p,BUTTON_RADIUS,0,TAU,52,Color(tint,.94 if active or (index==0 and interact_ready) else .51),2 if active else 1.4,true)

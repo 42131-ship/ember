@@ -98,7 +98,8 @@ func test() -> void:
 	verify(game.guest.visible and not game.state.events.has(game.dispatch_key(0)),"巡查可接到受困居民")
 	game.choose("lead/3")
 	game.field()
-	game.survivor.position=District.BASE+Vector3(-2,0,-2.3)
+	game.survivor.position=District.Refuge.SEAT
+	verify(game.city.active() and game.at_base(),"新标题进入街坊模式，营业室内交接护送")
 	game.guest.position=game.survivor.position+Vector3.LEFT
 	await frames(3)
 	game.interact()

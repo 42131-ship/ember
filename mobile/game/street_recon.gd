@@ -370,17 +370,22 @@ func focus_point() -> Dictionary:
 	var at:Vector3=game.survivor.position
 	if stage()=="hurt" and at.distance_to(game.buddy.position)<2.3 and game.district.clear_line(at,game.buddy.position):
 		return {"kind":"aid","title":"扶起"+state.NAMES[db.job.person],"pos":game.buddy.position}
-	if not db.sources.has(db.self):
+	# 擦肩而过只提示交谈。只有地图上主动选择「自己去」才会持续追踪。
+	var key:String=db.self
+	if key.is_empty() and not busy() and db.sources.has(db.active) and db.sources[db.active].kind in ["call","traveller"]:
+		key=db.active
+	if not db.sources.has(key):
 		return {}
-	var entry:Dictionary=db.sources[db.self]
-	if at.distance_to(entry.at)<3.7 and game.district.clear_line(at,entry.at):
-		return {"kind":"investigate","title":"确认动静","pos":entry.at}
+	var entry:Dictionary=db.sources[key]
+	if not entry.resolved and at.distance_to(entry.at)<3.7 and game.district.clear_line(at,entry.at):
+		return {"kind":"investigate","title":"确认动静","pos":entry.at,"key":key}
 	return {}
 
 func inspect() -> void:
-	if not db.sources.has(db.self):
+	var focus:=focus_point()
+	if not focus.has("key"):
 		return
-	tracked=db.sources[db.self]
+	tracked=db.sources[focus.key]
 	if tracked.kind in ["traveller","call"] and not tracked.seen:
 		tracked.seen=true
 		game.open_menu("stranger")
@@ -426,6 +431,14 @@ func guidance() -> String:
 		return "追查响声　·　"+game.direction_to(db.sources[db.self].at)
 	return ""
 
+func expire_idle() -> void:
+	# 守候时不产生新动静，已经过去的来往者和声音照常失效。
+	if busy() or db.self!="":return
+	if db.sources.has(db.active) and state.played-db.sources[db.active].born>32.0:
+		finish(db.sources[db.active],"响声停了，电台只剩沙沙声。")
+	for key in db.sources.keys():
+		if key!=db.active and state.played-db.sources[key].born>45.0:db.sources.erase(key)
+
 func advance(delta:float, under_pressure:bool) -> void:
 	if busy():
 		update_job(delta)
@@ -445,8 +458,6 @@ func advance(delta:float, under_pressure:bool) -> void:
 			finish(entry,"响声停了，电台只剩沙沙声。")
 		elif state.played>=entry.next and not entry.seen and (not busy() or db.job.id!=entry.key):
 			signal_source(entry)
-		if not busy() and db.self=="" and entry.kind in ["traveller","call"] and game.survivor.position.distance_to(entry.at)<3.7 and game.district.clear_line(game.survivor.position,entry.at):
-			db.self=entry.key
 	elif not busy() and db.self=="" and not under_pressure and state.home_owned and not game.at_base() and game.survivor.position.y<2:
 		db.clock-=step
 		if db.clock<=0 and not launch():

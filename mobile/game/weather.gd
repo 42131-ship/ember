@@ -76,6 +76,8 @@ func add_drip(at: Vector3) -> void:
 	add_child(emitter)
 	drip_sources.append(emitter)
 
+var rainy_city:=false
+
 func update_weather(seed_value: int, watch: int, fraction: float, viewer: Vector3, covered: bool) -> void:
 	var slot := posmod(hash("%d/sky/%d"%[seed_value,watch]),3)
 	var t := clampf(fraction,0,.999)*3.0
@@ -86,6 +88,9 @@ func update_weather(seed_value: int, watch: int, fraction: float, viewer: Vector
 	weather_id=b if p>.5 else a
 	rain=lerpf(float(a==1),float(b==1),p)
 	haze=lerpf(float(a==2),float(b==2),p)
+	if rainy_city:
+		rain=maxf(.69,rain)
+		weather_id=1
 	inside=covered
 	dust.position=viewer+Vector3(0,1.63,0)
 	dust.visible=effects_on and inside

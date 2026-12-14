@@ -24,6 +24,48 @@ var clip_age:=0.0
 var moving:=false
 var rest_clip:="idle"
 
+## 以每条骨骼轨道的平均朝向为基准，保留上身前倾和肘部弯曲，只收小周期摆幅。
+## 新建动作库供同款骨架共用，不在逐帧阶段改写骨骼，不动感染者和直接交互动作。
+static var quiet_sets:Dictionary={}
+
+static func reduce_sway(source:Animation,is_jog:bool) -> Animation:
+	var result:=source.duplicate() as Animation
+	for track in result.get_track_count():
+		var path:=result.track_get_path(track)
+		var count:=result.track_get_key_count(track)
+		if path.get_subname_count()==0 or count<2:continue
+		var bone:=str(path.get_subname(0))
+		if bone=="DEF-hips" and result.track_get_type(track)==Animation.TYPE_POSITION_3D:
+			var center:=Vector3.ZERO
+			for k in count:center+=Vector3(result.track_get_key_value(track,k))
+			center/=count
+			for k in count:
+				var point:Vector3=result.track_get_key_value(track,k)
+				result.track_set_key_value(track,k,center+(point-center)*Vector3(.74,.68 if is_jog else .57,.95))
+			continue
+		if result.track_get_type(track)!=Animation.TYPE_ROTATION_3D:continue
+		var factor:=1.0
+		if bone.begins_with("DEF-upper_arm"):factor=.66 if is_jog else .46
+		elif bone.begins_with("DEF-forearm"):factor=.65 if is_jog else .55
+		elif bone.begins_with("DEF-shoulder") or bone.begins_with("DEF-spine"):factor=.65 if is_jog else .48
+		elif bone in ["DEF-head","DEF-neck"]:factor=.62
+		else:continue
+		var neutral:Quaternion=result.track_get_key_value(track,0)
+		for k in range(1,count-1):
+			var sample:Quaternion=result.track_get_key_value(track,k)
+			neutral=neutral.slerp(sample,1.0/(k+1))
+		for k in count:
+			result.track_set_key_value(track,k,neutral.slerp(result.track_get_key_value(track,k),factor).normalized())
+	return result
+
+func add_quiet_set(id:String) -> void:
+	if not quiet_sets.has(id):
+		var library:=AnimationLibrary.new()
+		for key in ["walk","jog","cautious","idle"]:
+			library.add_animation(key,reduce_sway(clips.get_animation(key),key=="jog"))
+		quiet_sets[id]=library
+	clips.add_animation_library("soft",quiet_sets[id])
+
 func dress(model: Variant) -> void:
 	var id:String=model.resource_path.get_file().get_basename() if model is PackedScene else str(model)
 	infected=id in ["walker","screamer","bloater"]
@@ -37,10 +79,11 @@ func dress(model: Variant) -> void:
 	for loop in ["idle","walk","jog","aim","search","cautious","standby","drag","rush","hunch","reach"]:
 		if clips.has_animation(loop):
 			clips.get_animation(loop).loop_mode=Animation.LOOP_LINEAR
+	if not infected:add_quiet_set(id)
 	right_hand=skeleton.find_bone("DEF-hand_R")
 	if right_hand<0:
 		right_hand=skeleton.find_bone("DEF-hand.R")
-	clips.play("idle")
+	clips.play("idle" if infected else "soft/idle")
 	clips.advance(0.0)
 
 func variation(value:int, walk_type:int) -> void:
@@ -130,12 +173,16 @@ func advance(distance:float, delta:float, searching:=false, down:=false, interva
 		elif searching:
 			next="low" if low else "search"
 		elif moving:
-			next="cautious" if cautious else ("jog" if speed>2.53 else "walk")
+			next="cautious" if cautious else ("jog" if speed>(2.35 if clips.assigned_animation=="soft/jog" else 2.63) else "walk")
 			rate=clampf(speed/(3.12 if next=="jog" else 1.58),.57,1.38)
 		elif armed:
 			next="aim"
+		if not infected and next in ["idle","walk","cautious","jog"]:next="soft/"+next
 		if clips.assigned_animation!=next:
-			clips.play(next,.16,rate)
+			var stride:=clips.assigned_animation in ["soft/walk","soft/jog"] and next in ["soft/walk","soft/jog"]
+			var phase:=clips.current_animation_position/maxf(clips.current_animation_length,.001) if stride else 0.0
+			clips.play(next,.19 if not infected else .16,rate)
+			if stride:clips.seek(phase*clips.current_animation_length,true)
 			clip_age=0.0
 		elif moving and not searching and not down:
 			clips.play(next,-1,rate)

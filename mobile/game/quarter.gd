@@ -92,6 +92,7 @@ func build(district) -> void:
 		variants.append([v,c])
 
 func memorial(at:Vector3,yaw:float,index:int,place:int) -> void:
+	if d.story_layout:return
 	decor("body",at,yaw)
 	d.point("memory","遇难者 · 衣袋",at,place,"memory/%d"%index)
 	d.points[-1]["low"]=true
@@ -99,6 +100,10 @@ func memorial(at:Vector3,yaw:float,index:int,place:int) -> void:
 
 func decor(id: String, pos: Vector3, yaw:=0.0) -> Node3D:
 	var model: Node3D=d.architecture("room_"+id,pos)
+	if d.story_layout and id in ["trace0","trace1","trace3","glasschips","fallen_post","dispersal"]:
+		d.detail_nodes.erase(model)
+		model.queue_free()
+		return model
 	model.rotation.y=yaw
 	d.static_props.append(model)
 	return model
@@ -158,7 +163,10 @@ func build_station() -> void:
 	# 机修间借用原油站的后墙，向西侧开口。
 	var bay := c+Vector3(-5,0,-5.9)
 	d.box(bay+Vector3(0,2.87,0),Vector3(5.6,.18,4.3),"#616e68",true)
-	wall(bay+Vector3(2.66,0,0),4.2,true)
+	if d.story_layout:
+		wall(bay+Vector3(2.66,0,-.61),2.98,true)
+	else:
+		wall(bay+Vector3(2.66,0,0),4.2,true)
 	wall(bay+Vector3(-1.55,0,2.1),2.12)
 	indoors.append(Rect2(bay.x-2.8,bay.z-2.1,5.6,4.2))
 	sign_at(bay+Vector3(-1.58,1.84,2.23),14)
@@ -186,7 +194,8 @@ func dress_site(index: int, c: Vector3) -> void:
 	if index!=2:
 		wall(c+Vector3(-4.57,0,-1.94),3.99)
 		wall(c+Vector3(4.51,0,-1.94),4.13)
-		sign_at(c+Vector3(-3.92,1.97,-1.8),[0,12,13,10,11,14][index])
+		if not d.story_layout:
+			sign_at(c+Vector3(-3.92,1.97,-1.8),[0,12,13,10,11,14][index])
 		d.collider(c+Vector3(0,3.4,0),Vector3(13.4,.14,10.9))
 	if index in [1,3]:
 		decor("grocer" if index==1 else "till",c)
@@ -307,6 +316,7 @@ func room(key: String, place: int, c: Vector3, offsets: Array, yaw:=0.0) -> void
 		model.rotation.y=facing
 		var title := str(rule.title)
 		if fixture=="body":
+			if d.story_layout:model.hide()
 			model.rotation.y=sin(at.x)*1.7
 			title="遇难者 · 衣袋"
 		var depth := .52
@@ -342,6 +352,7 @@ func room(key: String, place: int, c: Vector3, offsets: Array, yaw:=0.0) -> void
 		obj.rotation.y=facing+.26
 		p["model"]=obj
 		p["hint_at"]=obj.position
+		if d.story_layout:obj.hide()
 		cabinets.append(p)
 	var trail := c+basis*Vector3(offsets[0].x,.132,offsets[0].y+.77)
 	var trash: Node3D=d.architecture("room_debris",trail)

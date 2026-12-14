@@ -1,12 +1,15 @@
 extends Node3D
 
 const Art = preload("res://game/street_art.gd")
+const Refuge = preload("res://game/refuge.gd")
+var refuge:=Refuge.new()
 const FACADES := ["oil_station","department_store","walkup","corner_store","health_station","road_depot"]
 const BASE := Vector3(0, 0, 43)
 const NAMES := ["加油站", "超市", "公寓", "便利店", "诊所", "路障"]
 const CENTERS := [BASE, Vector3(-16,0,17), Vector3(17,0,15), Vector3(-17,0,-8), Vector3(16,0,-10), Vector3(0,0,-33)]
 const Quarter = preload("res://game/quarter.gd")
 var quarter := Quarter.new()
+var story_layout := false
 var weather := preload("res://game/weather.gd").new()
 const SCENES := "res://assets/district/"
 var points: Array[Dictionary] = []
@@ -24,6 +27,7 @@ var door_animation: AnimationPlayer
 var door_open := false
 var door_location := BASE + Vector3(5.5,0,-4.0)
 var spot_lights: Array[OmniLight3D] = []
+var room_lights: Array[OmniLight3D] = []
 var static_props: Array[Node3D] = []
 var box_meshes: Dictionary = {}
 var detail_nodes: Array[Node3D]=[]
@@ -105,7 +109,7 @@ func _ready() -> void:
 		var house := architecture("lane_house",at)
 		house.rotation.y = PI*.5 if spot.x<0 else -PI*.5
 		collider(at+Vector3.UP*3.16,Vector3(6.4,6.32,8.24))
-	for spot in [Vector2(-5.5,33),Vector2(5.6,8),Vector2(-5.8,-14),Vector2(6,-25)]:
+	for spot in [Vector2(-10.1,31.75),Vector2(5.6,8),Vector2(-5.8,-14),Vector2(6,-25)]:
 		var at := Vector3(spot.x,0,spot.y)
 		prop("van",at)
 		collider(at+Vector3.UP*.77,Vector3(1.95,1.54,3.75))
@@ -129,6 +133,7 @@ func dress_streets() -> void:
 	for i in 24:
 		var z := 56.0 - i*4.2
 		var side := -1.0 if i%2==0 else 1.0
+		if 27.9<z and z<35.4:continue
 		var tree := architecture("dead_tree" if i%5==0 else "poplar",Vector3(side*(7.3+(i%3)*.42),0,z))
 		tree.rotation.y = i*1.76
 		tree.scale = Vector3.ONE*(.71+.13*(i%4))
@@ -195,10 +200,18 @@ func set_time(fraction: float) -> void:
 	for light in spot_lights:
 		light.visible = night > .35
 
+func apply_outage(story) -> void:
+	var blackout:bool=story.active() and story.d.crisis==2
+	for worklight in room_lights:
+		worklight.visible=not blackout or not story.Relief.dark(story,worklight.get_meta("district"))
+	for i in range(1,spot_lights.size()):
+		if blackout and story.Relief.dark(story,i):spot_lights[i].hide()
+
 func build_base() -> void:
 	box(BASE+Vector3(0,.035,0),Vector3(18,.065,16),"#858779")
 	architecture("oil_station",BASE)
-	collider(BASE+Vector3(-1.05,1.72,-10.95),Vector3(11.2,3.44,5.75))
+	add_child(refuge)
+	refuge.build(self)
 	# 木板比营业室外墙凸出 0.44 米，需要同时拦住玩家和镜头。
 	for board_x in [-4.82,-1.75,2.62]:
 		collider(BASE+Vector3(board_x,1.71,-7.83),Vector3(2.26,1.51,.47),false)
@@ -273,6 +286,8 @@ func build_site(i: int) -> void:
 			worklight.distance_fade_enabled=true
 			worklight.distance_fade_begin=23.0
 			worklight.distance_fade_length=9.0
+			worklight.set_meta("district",i)
+			room_lights.append(worklight)
 			add_child(worklight)
 	prop("bench",c+Vector3(5,0,7.3))
 	prop("drum",c+Vector3(6,0,7.6))

@@ -26,6 +26,10 @@ var probe := SphereShape3D.new()
 var real_model := false
 var crouching := false
 var tired := false
+var sheltered:=false
+var street_pace:=false
+var urgent:=false
+var effort:=0.0
 
 
 func _ready() -> void:
@@ -170,8 +174,17 @@ func _physics_process(delta: float) -> void:
 	dodge_cooldown = maxf(0.0, dodge_cooldown - delta)
 	var speed := WALK_SPEED*(.90 if tired else 1.0)
 	crouching=(Input.is_physical_key_pressed(KEY_SHIFT) or focusing) and active and axes.length_squared()>.005
+	# 轻推在屋内走小步。街面推到底仍可跑开，遭遇追逐时提速更早。
+	var pressure:=axes.length()
+	if street_pace:
+		var push:=smoothstep(.62 if urgent else .84,1.0,pressure)
+		if sheltered:push=0.0
+		effort=move_toward(effort,push,delta*(5.0 if urgent else 3.55))
+		var slow:=1.46 if sheltered else 2.02
+		speed=lerpf(slow,speed,effort)
+		if pressure<.01:effort=0.0
 	if crouching:
-		speed=1.54
+		speed=1.24 if sheltered else 1.54
 	var dodging := active and dodge_time > 0.0
 	# 闪避期间仍与地图碰撞，玩家与感染者可以错身。
 	collision_layer = 0 if dodging else 2
@@ -180,7 +193,7 @@ func _physics_process(delta: float) -> void:
 		direction = dodge_direction
 		speed = DODGE_SPEED
 	if direction.length_squared() > 0.005:
-		model.rotation.y = lerp_angle(model.rotation.y, atan2(-direction.x, -direction.z), 0.28)
+		model.rotation.y = lerp_angle(model.rotation.y, atan2(-direction.x, -direction.z), 1.0-exp(-delta*(10.0 if sheltered else 15.0)))
 	velocity.x = direction.x * speed
 	velocity.z = direction.z * speed
 	velocity.y = -0.15 if is_on_floor() else velocity.y - 16.0 * delta

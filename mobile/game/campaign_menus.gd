@@ -8,22 +8,30 @@ static func draw(game, page: String) -> void:
 	var ui = game.ui
 	var s: State = game.state
 	ui.watch_number = s.watch+1
+	if page in game.city.Pages.PAGES:
+		game.city.Pages.draw(game,page)
+		return
 	match page:
 		"title":
-			ui.menu("余  烬", "最后一班车队还在等一个呼号。", true)
+			var street:bool=game.has_save and s.events.has("city")
+			var hook:String=game.city.First.return_line(s) if street else game.city.First.INTRO
+			ui.menu("余  烬",hook,true)
 			if game.has_save:
-				ui.option("continue","继续上次值守" if s.ending.is_empty() else "查看值守结局")
-			ui.option("new","标准值守　·　约 30–45 分钟")
-			ui.option("quick","快速值守　·　压缩昼夜")
+				game.city.Pages.lead(ui,"continue",("继续　·　回到城南" if street else "继续上次值守") if s.ending.is_empty() else "重听结局　·　"+s.ending)
+				ui.option("life_start","街坊生存　·　打开新一局" if s.events.get("heard_intro",false) else "接起第一通呼救　·　新局")
+			else:
+				game.city.Pages.lead(ui,"life_start","接起第一通呼救")
+			if game.has_save and not game.Tapes.recorded(s).is_empty():ui.option("tapes","旧磁带　·　重访一座城")
+			ui.option("modes","其他值守")
 			ui.option("help","操作与生存")
 			ui.option("quit","退出")
 		"confirm":
-			ui.menu("重新值守","开始后会用新的街区物资分布替换本机进度。")
+			ui.menu("重新值守","开始新周目会替换当前进度。"+(" 三班之后，去留由你决定。" if game.city.requested else ""))
 			ui.option("title","保留进度")
 			ui.option("begin","开始新周目")
 		"help":
 			ui.menu("出门之前","左侧滑动移动，右侧滑动转动视角。点按快速翻找，按住轻翻。慢翻中松手就停。玻璃碎片、脚步和铁罐都会惊动附近的感染者。")
-			ui.paragraph("按住聚焦键轻步移动，拖动可以转向。换肩键调整遮挡。接班后找值守单据。后仓可能被洗劫一空，门外的值班栏可以补查。回电台自动交存物资，交班时每位幸存者需要一份口粮。")
+			ui.paragraph("按住聚焦键轻步移动，拖动可以转向。换肩键调整遮挡。街坊生存可以自己安排行程，值守单据只提供情报。后仓可能被洗劫一空，门外的值班栏可以补查。回电台自动交存物资，交班时每位幸存者需要一份口粮。")
 			ui.paragraph("电脑可用 WASD 移动、单击锁定视角、左键攻击、E 交互、空格闪避、Tab 打开行囊。倒地后，在同行者赶到时交互自救。")
 			ui.paragraph("把物品放进随身格，探索时点左侧名称查看。地图只会记下走过的路，点问号可亲查、派同伴或忽略。派出后不能就地急救。")
 			ui.paragraph("标准模式每班十二分钟。收齐记录可在电台守到下一条巡查。带回值守记录，并完成两项街区巡查，夜间即可联络车队。稍晚抵达仍可完成较早的巡查。快速模式每班九十秒，巡查选做。")
@@ -31,6 +39,9 @@ static func draw(game, page: String) -> void:
 		"pause":
 			ui.menu("值班行囊", "%s · %s　　生命 %d　感染 %d%%" % [s.NAMES[s.leader],s.ROLES[s.leader],s.hp,s.infection])
 			ui.option("field","返回街区")
+			if game.city.active():
+				if not game.city.First.stage(game).is_empty():ui.option("skip_guide","收起引导　·　自己探索")
+				game.city.Pages.lead(ui,"letters","街坊来信　·　看消息和选方向")
 			ui.option("map","手绘地图与动静")
 			ui.option("journal","值守记录")
 			ui.option("pack","背包与装备")
@@ -78,6 +89,7 @@ static func draw(game, page: String) -> void:
 			if not s.events.atlas.rooms[1].is_empty():
 				ui.option("floor","查看地面" if game.map_floor==1 else "翻到二层")
 			ui.option("field","收起地图")
+			if game.city.active():ui.option("letters","街坊来信　·　选方向")
 			ui.option("journal","核对值守记录")
 		"noise":
 			var note:Dictionary=game.recon.selection
@@ -95,6 +107,9 @@ static func draw(game, page: String) -> void:
 			ui.option("respond/closer","走近询问 · 可能受伤")
 		"journal":
 			ui.menu("值守记录", "第 %d 班　%s" % [s.watch+1,s.CHAPTERS[s.watch]])
+			if game.city.active():
+				ui.option("letters","街坊来信与去向")
+				ui.paragraph("单据和巡查都能选做。两份不同的单据可让车队认出你们。")
 			ui.section("本班记录")
 			if s.watch==0 and not s.papers.has("0:0"):
 				ui.paragraph("百货前门临街。顺着东墙的卸货牌绕到背面，也能进店。")
@@ -131,11 +146,14 @@ static func draw(game, page: String) -> void:
 				var away:bool=s.watch==1 and i==int(s.events.get("sent_water",-1))
 				if away:
 					role="外出送水"
+				if game.city.story.absent(i):
+					away=true
+					role="在外帮忙" if i in game.city.story.d.away else "离队 · "+str(game.city.story.PLACES[game.city.story.worker_site(i)])
 				var hungry:=int(s.crew[i].get("missed",0))
 				if hungry>0:
 					role+=" · 缺餐 %d 次"%hungry
 				ui.paragraph("%s　%s　·　%s\n%s" % [s.NAMES[i],s.ROLES[i],role if living else "已失联",s.crew[i].memory])
-				if game.at_base() and living:
+				if game.at_base() and living and not game.city.story.absent(i):
 					ui.option("ration/%d"%i,"本餐优先　"+s.NAMES[i] if int(s.events.ration_first)==i else "优先分给"+s.NAMES[i],int(s.events.ration_first)==i)
 				if game.at_base() and living and not game.recon.busy() and not away and i!=s.leader:
 					ui.option("lead/%d"%i,"交给%s带队" % s.NAMES[i])
@@ -143,25 +161,31 @@ static func draw(game, page: String) -> void:
 						ui.option("buddy/%d"%i,"让%s同行" % s.NAMES[i])
 			ui.option(game.roster_origin,"返回油站" if game.roster_origin=="base" else "返回行囊")
 		"base":
+			if game.city.active() and game.city.First.supper(game):return
 			ui.menu("城南油站","门窗加固 %d/3　·　医务位%s\n仓库：%s" % [s.boards,"已启用" if s.medbay else "待修复",resource_line(s.stock)])
 			ui.option("field","离开电台")
 			if not s.home_owned:
 				ui.option("claim","接通电台，领取值班绷带")
+				if game.city.active():
+					ui.paragraph("有人在找一辆三轮车。接班后打开街坊来信，决定要不要回话。")
 			else:
-				ui.paragraph(game.radio_status()+"\n"+s.ration_status())
-				if s.events.no_meal.size()>0:
-					ui.paragraph("上次没吃上饭，未能自然恢复　"+"、".join(s.events.no_meal))
-				if s.watch==0 and not s.papers.has("0:0"):
-					ui.paragraph("上班留言　百货正门常有拖步声。卸货口沿东墙绕，门绳上挂着罐子。")
-				if game.can_listen():
-					ui.option("tune","守到下一条巡查呼叫　·　推进班次时间")
-				if game.recon.busy():
-					ui.paragraph("同伴尚未归队，请先接应或从地图召回。")
-				ui.option("report","提交本班记录，呼叫车队" if s.watch==2 else "提交本班记录，交班",not s.can_report() or game.recon.busy())
-				if s.can_call_early() and not game.recon.busy():
-					ui.option("early","提前呼叫 · 耗一份燃料，动静很大")
+				if game.city.active():
+					game.city.base_menu(ui)
+				else:
+					ui.paragraph(game.radio_status()+"\n"+s.ration_status())
+					if s.events.no_meal.size()>0:
+						ui.paragraph("上次没吃上饭，未能自然恢复　"+"、".join(s.events.no_meal))
+					if s.watch==0 and not s.papers.has("0:0"):
+						ui.paragraph("上班留言　百货正门常有拖步声。卸货口沿东墙绕，门绳上挂着罐子。")
+					if game.can_listen():
+						ui.option("tune","守到下一条巡查呼叫　·　推进班次时间")
+					if game.recon.busy():
+						ui.paragraph("同伴尚未归队，请先接应或从地图召回。")
+					ui.option("report","提交本班记录，呼叫车队" if s.watch==2 else "提交本班记录，交班",not s.can_report() or game.recon.busy())
+					if s.can_call_early() and not game.recon.busy():
+						ui.option("early","提前呼叫 · 耗一份燃料，动静很大")
 				ui.option("roster","安排人手与分餐顺序")
-				if s.watch==1 and not s.events.has("sent_water"):
+				if not game.city.active() and s.watch==1 and not s.events.has("sent_water"):
 					ui.option("water","派同伴送水换两份口粮 · 本班独行",s.water_slot()<0 or game.buddy_index()<0 or game.recon.busy())
 				ui.option("rest","休整 · 口粮 ×1",int(s.stock[0])<1 or (s.hp>=100 and s.infection==0))
 				ui.option("fortify","加固门窗 · 零件 ×1",s.boards>=3 or int(s.stock[2])<1)

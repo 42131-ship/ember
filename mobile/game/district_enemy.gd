@@ -41,6 +41,7 @@ var elapsed:=0.0
 
 func _ready() -> void:
 	super._ready()
+	collision_mask|=8
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=character_seed
 	temperament=rng.randi_range(0,3)

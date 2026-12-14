@@ -10,6 +10,8 @@ const Audio = preload("res://game/field_audio.gd")
 const ActorPose = preload("res://game/actor_pose.gd")
 
 var state := State.new()
+const Tapes=preload("res://game/city_tapes.gd")
+var city:=preload("res://game/city_control.gd").new()
 var atlas:=preload("res://game/field_atlas.gd").new()
 var recon:=preload("res://game/street_recon.gd").new()
 var map_floor:=0
@@ -74,6 +76,7 @@ func _ready() -> void:
 	add_child(buddy)
 	add_child(guest)
 	add_child(recon)
+	city.attach(self)
 	ui.rings.atlas=atlas
 	guest.add_child(guest_pose)
 	guest_pose.dress("mechanic")
@@ -99,11 +102,12 @@ func _ready() -> void:
 	ui.choice.connect(choose)
 	ui.touch.acted.connect(queue_action)
 	ui.touch.looked.connect(survivor.look)
-	title_camera.position = District.BASE + Vector3(5.8,3.5,13.5)
-	title_camera.fov = 51
+	title_camera.position=Vector3(-2.28,2.22,32.87)
+	title_camera.fov=51
 	add_child(title_camera)
-	title_camera.look_at(District.BASE+Vector3(-3.7,2.0,2.7))
+	title_camera.look_at(Vector3(-2.99,1.18,30.34))
 	has_save = state.restore()
+	if has_save:district.refuge.meal(state)
 	open_menu("title")
 
 func apply_detail(low:bool) -> void:
@@ -116,6 +120,7 @@ func apply_detail(low:bool) -> void:
 		Engine.max_fps=30 if low else 60
 
 func open_menu(next: String) -> void:
+	if next=="ending" and city.active():next="retell"
 	if next=="map" and page in ["field","pause"]:
 		map_floor=atlas.storey(survivor.position)
 		map_origin=page
@@ -130,12 +135,36 @@ func open_menu(next: String) -> void:
 	for enemy in enemies:
 		enemy.set_physics_process(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	title_camera.current = page in ["title","confirm"] or (page=="help" and not started)
+	title_camera.current = page in ["title","confirm","tapes","modes"] or (page=="same" and not started) or (page=="life_help" and not started) or (page=="help" and not started)
+	if started:
+		survivor.visible=not (page=="base" and city.homecoming)
+		if page=="base" and city.homecoming:
+			buddy.hide()
+			city.street.hide()
+		elif city.active():
+			buddy.visible=buddy_index()>=0
+			city.street.show()
+	if not started:
+		survivor.hide()
+		buddy.hide()
+		guest.hide()
+		city.street.hide()
+		district.update_visibility(District.Refuge.RADIO,true)
+		if has_save:district.refuge.meal(state)
+	elif page=="base" and city.homecoming:
+		title_camera.current=true
 	Menus.draw(self,page)
 
 func field() -> void:
 	if page=="base":
+		if not survivor.visible:
+			survivor.show()
+			buddy.visible=buddy_index()>=0
+			city.street.visible=city.active()
+		city.homecoming=false
 		state.load_ammo()
+	ui.touch.simple=false
+	ui.touch.teaching("")
 	previous_field_position = survivor.position
 	page = "field"
 	title_camera.current = false
@@ -146,6 +175,7 @@ func field() -> void:
 	for enemy in enemies:
 		enemy.set_physics_process(true)
 	ui.field()
+	district.refuge.meal(state)
 	if not ui.touch_mode and DisplayServer.get_name()!="headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	refresh_hud()
@@ -153,7 +183,13 @@ func field() -> void:
 func start_run(fresh: bool, seed_override := 0) -> void:
 	if fresh:
 		var path := state.save_path
+		var recordings:=Tapes.recorded(state).duplicate(true)
+		var preferences:={}
+		for setting in ["heard_intro","silent","side","sens","fine","view_b","economy"]:
+			if state.events.has(setting):preferences[setting]=state.events[setting]
 		state = State.new()
+		state.events.merge(preferences)
+		if not recordings.is_empty():state.events.tapes=recordings
 		state.save_path = path
 		state.begin(seed_override if seed_override!=0 else randi())
 		state.events["quick"] = quick_start
@@ -172,13 +208,29 @@ func start_run(fresh: bool, seed_override := 0) -> void:
 			state.position=District.BASE
 		state.events["shop_interiors"]=true
 	started = true
+	survivor.show()
 	district.quarter.arrange(state)
 	atlas.setup(state)
 	recon.setup(self)
+	search_point={}
+	swap_point={}
+	night_ticks=0
+	save_wait=0
+	pending.clear()
+	guest.visible=bool(state.events.get("carrying_passenger",false))
+	city.setup(state,fresh)
+	survivor.street_pace=city.active()
+	survivor.urgent=false
+	survivor.effort=0.0
+	if fresh and city.active():
+		state.position=District.Refuge.SPAWN
+		state.angle=1.349
 	relief=float(state.events.get("relief",0.0))
 	pressure=false
 	stress=float(state.events.get("stress",0.0))
 	survivor.position = state.position
+	survivor.sheltered=District.Refuge.contains(state.position)
+	district.refuge.reset(self)
 	survivor.yaw.rotation.y = state.angle
 	survivor.pitch.rotation.x=float(state.events.get("pitch",-.115))
 	survivor.focus_weight=0
@@ -199,10 +251,9 @@ func start_run(fresh: bool, seed_override := 0) -> void:
 	danger_wait = 0
 	status_time = 0
 	last_dispatch = -1
-	guest.visible = bool(state.events.get("carrying_passenger",false))
 	var rally:Vector3=survivor.position if survivor.position.y<2 else District.CENTERS[2]+District.Quarter.FLOOR_PORTAL
 	guest.position = state.events.get("guest_position",rally+Vector3(1.3,0,1))
-	buddy.position = state.events.get("buddy_position",rally+Vector3(-1.3,0,1.35))
+	buddy.position = state.events.get("buddy_position",Vector3(-2.55,.07,33.18) if survivor.sheltered else rally+Vector3(-1.3,0,1.35))
 	buddy_wait=0
 	guest_wait=0
 	audio.muted = bool(state.events.get("silent",false))
@@ -221,9 +272,13 @@ func start_run(fresh: bool, seed_override := 0) -> void:
 		open_menu("ending")
 	else:
 		field()
-		if fresh:
-			notice("在加油站收音机旁交互，接下第一班值守。")
-			checkpoint()
+		if city.active():
+			if city.First.stage(self) in ["radio","reply"]:
+				city.First.on_entry(self)
+			elif fresh:notice("去油站接班。行囊里能翻看街坊来信。")
+			else:notice(city.First.return_line(state),4.4)
+		elif fresh:notice("在加油站收音机旁交互，接下第一班值守。")
+		if fresh:checkpoint()
 
 func checkpoint() -> void:
 	if not started:
@@ -245,6 +300,7 @@ func checkpoint() -> void:
 	state.events.fine=survivor.focus_sensitivity
 	state.events.buddy_position=buddy.position
 	state.events.guest_position=guest.position
+	Tapes.keep(state)
 	var error := state.save()
 	if error==OK:
 		has_save = true
@@ -266,6 +322,7 @@ func _notification(what: int) -> void:
 		checkpoint()
 
 func choose(id: String) -> void:
+	if city.choice(id):return
 	var bits := id.split("/")
 	match bits[0]:
 		"quit":
@@ -273,6 +330,8 @@ func choose(id: String) -> void:
 				checkpoint()
 			get_tree().quit()
 		"new","quick":
+			city.requested=false
+			city.guide_requested=false
 			quick_start = id=="quick"
 			if has_save:
 				open_menu("confirm")
@@ -366,7 +425,7 @@ func choose(id: String) -> void:
 			field()
 		"lead","buddy":
 			var index := int(bits[1])
-			if at_base() and not recon.busy() and bool(state.crew[index].alive) and not (state.watch==1 and int(state.events.get("sent_water",-1))==index):
+			if at_base() and not recon.busy() and not city.story.absent(index) and bool(state.crew[index].alive) and not (state.watch==1 and int(state.events.get("sent_water",-1))==index):
 				if bits[0]=="lead":
 					var previous := state.leader
 					if buddy_index()==index:
@@ -377,6 +436,8 @@ func choose(id: String) -> void:
 					state.events["alone"]=false
 					buddy.position=survivor.position+Vector3.LEFT
 				refresh_models()
+				city.last_buddy=buddy_index()
+				if city.active():city.street.refresh()
 				checkpoint()
 			open_menu("roster")
 		"swap": swap_item(int(bits[1]))
@@ -416,6 +477,7 @@ func choose(id: String) -> void:
 				base_action("report")
 
 func base_action(id: String) -> void:
+	if city.active() and id in ["tune","early","report"]:return
 	if not at_base():
 		return
 	if recon.busy() and id in ["early","report","water"]:
@@ -424,6 +486,8 @@ func base_action(id: String) -> void:
 		"claim":
 			if not state.home_owned:
 				state.home_owned = true
+				if city.active() and state.watch==0 and city.story.d.couple=="waiting" and city.story.d.rescue=="idle" and state.crew[1].alive:
+					city.story.log_line("苏晚","梧桐里，晒着红被单那家。我答应天黑以前去接他们。",false)
 				if state.carry(0):
 					notice("领到一卷绷带。可以包扎，也能裹住卸货门的铁罐。",5)
 				else:
@@ -529,6 +593,9 @@ func dispatch() -> void:
 	if i<0:
 		notice(dispatch_summary())
 		return
+	if city.active() and i==0 and city.story.d.couple=="escort":
+		notice("先把老人送到安置点。")
+		return
 	if i==0 and guest.visible:
 		notice("先将身边的居民送回油站。")
 		return
@@ -591,11 +658,15 @@ func resolve_event(index: int) -> void:
 	field()
 
 func at_base() -> bool:
+	if city.active():return District.Refuge.contains(survivor.position)
 	return survivor.position.distance_to(District.BASE)<10.0
 
 func buddy_index() -> int:
 	if state.events.get("alone",false):
 		return -1
+	if city.active():
+		var who:=int(state.events.get("buddy",-1))
+		if city.story.absent(who) or who<0 or not state.crew[who].alive or who==state.leader:return -1
 	if state.watch==1 and state.events.has("sent_water"):
 		return -1
 	var index := int(state.events.get("buddy",1))
@@ -700,6 +771,7 @@ func populate() -> void:
 		spawn_wave()
 
 func open_spawn(at:Vector3, radius:float) -> bool:
+	if District.Refuge.contains(at):return false
 	if at.distance_to(survivor.position)<radius:
 		return false
 	for other in enemies:
@@ -898,6 +970,7 @@ func interact() -> void:
 	if focus.is_empty():
 		return
 	match str(focus.kind):
+		"local":city.visit(focus.site)
 		"aid": recon.aid()
 		"investigate": recon.inspect()
 		"home","base":
@@ -911,6 +984,10 @@ func interact() -> void:
 					state.stock[0]=int(state.stock[0])+2
 				state.crew[state.leader].memory="从街区带回一位居民"
 			state.deposit()
+			district.refuge.meal(state)
+			if city.active():
+				if city.First.lift(self):return
+				city.First.home(self)
 			checkpoint()
 			open_menu("base")
 		"chime":
@@ -973,15 +1050,20 @@ func refresh_weather() -> void:
 	var at:=survivor.position
 	district.weather.update_weather(state.seed_value,state.watch,fraction,at,district.quarter.inside(at))
 	district.set_time(fraction)
+	district.apply_outage(city.story)
+	if not district.spot_lights.is_empty():
+		var powered:=state.events.has("power/%d"%state.watch)
+		district.spot_lights[0].light_energy=1.55 if powered else .7
+		if powered:district.spot_lights[0].show()
 	district.update_visibility(at)
 	audio.weather(district.weather.rain,district.weather.inside)
-	handlight.visible=state.lamp>0 or district.weather.inside or state.phase()==3
+	handlight.visible=(state.lamp>0 or district.weather.inside or state.phase()==3) and (not District.Refuge.contains(at) or state.lamp>0)
 	handlight.light_energy=(5.6 if state.lamp>0 else 3.4)+survivor.focus_weight*1.46
 	handlight.spot_angle=lerpf(32.5,21.0,survivor.focus_weight)
 	handlight.spot_range=11.0 if state.lamp>0 else 7.7
 	handlight.position=Vector3(-survivor.pitch.position.x*.45,-.012,-.07)
 	handlight.light_color=Color("#c7ebfb") if district.weather.inside else Color("#eadbb7")
-	bounce.light_energy=.91 if district.weather.inside else .42 if state.phase()==3 else .66
+	bounce.light_energy=.43 if District.Refuge.contains(at) else .91 if district.weather.inside else .42 if state.phase()==3 else .66
 
 func soundscape(delta: float) -> void:
 	footsteps-=delta
@@ -1041,14 +1123,19 @@ func process_search(delta: float) -> void:
 		notice("没有补给。"+str(p.fragment),4.3)
 	elif p.kind=="cache":
 		var result:=state.take_supply(p.id)
+		if city.active():
+			city.First.visited(self,p)
+			if state.opened.get(p.id,"")=="空":result=preload("res://game/city_traces.gd").empty(p.id,state.seed_value)
+		if city.active() and city.story.d.taken.has(p.id):result="只剩半截粉笔。有人在货架上画了一只饭碗。"
 		if not state.opened.has(p.id):
 			swap_point=p
 			open_menu("swap")
 			return
-		notice(result,2.7)
+		notice(result,4.1 if city.active() else 2.7)
 	else:
 		var original:=str(p.get("original",p.id))
 		notice(state.read_record(original,District.NAMES[int(p.place)],int(p.shift)),2.6)
+		if city.active():city.story.learn(District.NAMES[int(p.place)],original)
 	mark_caches()
 	audio.play_at("loot",p.pos,.58)
 	checkpoint()
@@ -1077,6 +1164,7 @@ func nearest_spot() -> Dictionary:
 		return found
 	var best_score:=INF if found.is_empty() else 1.55
 	for p in district.points:
+		if city.active() and (p.kind=="base" or (p.kind=="home" and not at_base())):continue
 		if p.get("disabled",false) or (p.kind=="chime" and state.events.has("market_chime")):
 			continue
 		var offset:Vector3=p.pos-survivor.position
@@ -1104,7 +1192,7 @@ func nearest_spot() -> Dictionary:
 			continue
 		best_score=score
 		found=p
-	return found
+	return city.street.closest(found,best_score) if city.active() else found
 
 func use_stairs() -> void:
 	var up:=survivor.position.y<2.0
@@ -1152,6 +1240,7 @@ func swap_item(index: int) -> void:
 		return
 	state.remove_item(index)
 	var result:=state.take_supply(swap_point.id)
+	if city.active():city.First.visited(self,swap_point)
 	# 丢弃的是玩家确认换出的旧物，原搜点不能再次产出。
 	swap_point={}
 	mark_caches()
@@ -1220,6 +1309,10 @@ func refresh_hud() -> void:
 		else:
 			ui.objective.text=dispatch_summary()+"　"+radio_status()
 
+	if city.active():
+		ui.band.text="第 %d 天　%s　/　%s　%s"%[state.watch+1,city.story.stamp(city.story.d.sec),district.weather.title(),city.story.CRISES[city.story.d.crisis]]
+		ui.objective.text=city.radio_goal()
+		city.First.refresh(self)
 	var aim:=recon.guidance()
 	if not aim.is_empty():
 		ui.objective.text+="\n"+aim
@@ -1238,8 +1331,12 @@ func refresh_hud() -> void:
 	elif not search_point.is_empty():
 		ui.show_prompt(("轻翻　" if search_quiet else "查看　")+str(search_point.title),1.0-search_time/search_duration(),false)
 	elif not focus.is_empty():
+		if city.active() and city.First.stage(self) in ["walk","call"] and not city.story.d.get("departed",false) and focus.kind=="home":
+			ui.show_prompt("",-1,false)
+			return
 		var checked := spent(focus)
-		var verb: String = {"aid":"救援","investigate":"辨认","record":"查阅","copy":"核对","stairs":"换层","chime":"解绳","cache":"搜寻","memory":"搜寻","door":"关门" if district.door_open else "开门","base":"电台","home":"电台","dispatch":"接听","event":"查看"}.get(focus.kind,"交互")
+		var verb: String = {"local":"查看","aid":"救援","investigate":"辨认","record":"查阅","copy":"核对","stairs":"换层","chime":"解绳","cache":"搜寻","memory":"搜寻","door":"关门" if district.door_open else "开门","base":"电台","home":"电台","dispatch":"接听","event":"查看"}.get(focus.kind,"交互")
+		if city.active() and focus.kind=="home" and city.First.stage(self)=="radio":verb="接听"
 		var action := "已查看" if checked else (verb if ui.touch_mode else key+" "+verb)
 		var tip:="　按住轻翻" if focus.kind in ["cache","memory"] and not checked and state.opened.size()<5 else ""
 		ui.show_prompt("%s　%s%s"%[action,focus.title,tip],-1,not checked,verb if not checked else "已查")
@@ -1255,6 +1352,10 @@ func queue_action(id: StringName) -> void:
 		pending.append(id)
 
 func go_back() -> void:
+	if page in city.Pages.PAGES:
+		if page=="retell":choose("title_save")
+		else:city.back()
+		return
 	match page:
 		"field":
 			open_menu("pause")
@@ -1341,7 +1442,8 @@ func _physics_process(delta: float) -> void:
 	previous_field_position = survivor.position
 	state.played+=delta
 	var old_phase := state.phase()
-	state.clock=minf(state.watch_seconds(),state.clock+delta)
+	if not city.active() or not city.First.holding(self):
+		state.clock=minf(state.watch_seconds(),state.clock+delta)
 	if state.phase()!=old_phase and state.phase()==3:
 		spawn_wave()
 		notice("天黑了。感染者的听觉更敏锐。")
@@ -1362,7 +1464,10 @@ func _physics_process(delta: float) -> void:
 			loss_message=str(state.NAMES[state.leader])+" 的呼号再也没有响起。随身物资遗失，仓库和已搜记录保留。"
 			recon.leader_lost()
 			state.lose_leader()
+			if city.active():city.First.stop(self)
+			if city.active() and buddy_index()<0:state.events.alone=true
 			survivor.position=state.position
+			district.refuge.reset(self)
 			buddy.position=state.position+Vector3.LEFT
 			refresh_models()
 			checkpoint()
@@ -1379,6 +1484,9 @@ func _physics_process(delta: float) -> void:
 		ui.rings.visible=not atlas.data.notes.is_empty() and state.played-float(atlas.data.notes[0].stamp)<3.1
 		if ui.rings.visible:
 			ui.rings.queue_redraw()
+	district.refuge.update(self,delta)
+	held.visible=not survivor.sheltered and search_point.is_empty()
+	city.advance(delta)
 	var previous_buddy:=buddy.position
 	relief=maxf(0.0,relief-delta)
 	recon.advance(delta,pressure or relief>0)
@@ -1412,7 +1520,7 @@ func _physics_process(delta: float) -> void:
 		guest_pose.advance(previous.distance_to(guest.position),delta)
 	if dispatch_index()!=last_dispatch:
 		last_dispatch=dispatch_index()
-		if state.home_owned:
+		if state.home_owned and not city.active():
 			notice(dispatch_summary(),4.0)
 			audio.play_at("radio",survivor.position)
 	soundscape(delta)
@@ -1424,9 +1532,7 @@ func _physics_process(delta: float) -> void:
 		refresh_wait=.14
 		refresh_weather()
 		update_pressure(.14)
-		if not district.spot_lights.is_empty() and state.events.has("power/%d"%state.watch):
-			district.spot_lights[0].show()
-			district.spot_lights[0].light_energy=1.55
+		survivor.urgent=pressure or status_time>0
 		for enemy in enemies:
 			enemy.night=state.phase()==3
 		refresh_hud()
@@ -1455,6 +1561,7 @@ func _process(_delta: float) -> void:
 func update_buddy(delta: float) -> void:
 	var destination:Vector3=survivor.position if survivor.position.y<2 else District.CENTERS[2]+District.Quarter.FLOOR_PORTAL
 	var dist := buddy.position.distance_to(destination)
+	if city.active() and city.First.stage(self)=="radio" and at_base():return
 	if dist<2.2 and survivor.position.y<2 and state.bleed<=0:
 		var to_side:=survivor.yaw.global_basis.x*float(-survivor.shoulder_side)
 		var shoulder_line:=survivor.camera.global_position
@@ -1476,5 +1583,6 @@ func update_buddy(delta: float) -> void:
 	var direction := buddy_goal-buddy.position
 	direction.y=0
 	if direction.length_squared()>.015:
-		buddy.position+=direction.normalized()*minf(direction.length(),delta*4.1)
+		var stride:=1.71 if at_base() and city.active() else 2.12 if dist<3 and city.active() else 4.1
+		buddy.position+=direction.normalized()*minf(direction.length(),delta*stride)
 		buddy.rotation.y=lerp_angle(buddy.rotation.y,atan2(-direction.x,-direction.z),.25)

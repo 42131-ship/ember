@@ -15,7 +15,7 @@ from mcp.client.stdio import stdio_client
 
 async def build(blender, server, collection):
     folder = Path(__file__).resolve().parent
-    architecture = collection in ("street", "quarter", "survivors")
+    architecture = collection in ("street", "quarter", "survivors", "neighbours", "refuge", "story")
     mesh_dir = folder.parents[1] / "mobile" / "assets" / ("street/models" if architecture else "district")
     mesh_dir.mkdir(parents=True, exist_ok=True)
     with socket.socket() as probe:
@@ -67,6 +67,12 @@ async def build(blender, server, collection):
                     scripts = ["street_mesh.py", "street_architecture.py", "street_figures.py"] if architecture else ["district_models.py"]
                     if collection=="quarter":
                         scripts=["street_mesh.py", "quarter_models.py"]
+                    if collection=="story":
+                        scripts=["street_mesh.py", "story_models.py"]
+                    if collection=="refuge":
+                        scripts=["street_mesh.py", "refuge_models.py"]
+                    if collection=="neighbours":
+                        scripts=["street_mesh.py", "neighbour_models.py"]
                     if collection=="survivors":
                         scripts=["bind_survivors.py"]
                     code += "\n".join((folder / name).read_text(encoding="utf-8") for name in scripts)
@@ -87,6 +93,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--blender", required=True)
     parser.add_argument("--server", default=shutil.which("blender-mcp"))
-    parser.add_argument("--collection", choices=["district", "street", "survivors", "quarter"], default="district")
+    parser.add_argument("--collection", choices=["district", "street", "survivors", "quarter", "neighbours", "refuge", "story"], default="district")
     args = parser.parse_args()
     asyncio.run(build(args.blender, args.server, args.collection))

@@ -75,7 +75,7 @@ func observe(game,delta:float,force:=false) -> void:
 		data.seen[1]["合租间"]=origin if not data.seen[1].has("合租间") else data.seen[1]["合租间"]
 		return
 	for i in District.CENTERS.size():
-		var main:Vector3=District.CENTERS[i]
+		var main:Vector3=District.Refuge.RADIO if i==0 and game.city.active() else District.CENTERS[i]
 		var threshold:=main if i==0 else main+Vector3(0,0,5.6)
 		if at.distance_to(threshold)<4.3 and district.clear_line(at,threshold):
 			data.seen[0][game.state.SIGNS[District.NAMES[i]]]=origin if not data.seen[0].has(game.state.SIGNS[District.NAMES[i]]) else data.seen[0][game.state.SIGNS[District.NAMES[i]]]

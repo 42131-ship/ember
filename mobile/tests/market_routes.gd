@@ -33,6 +33,7 @@ func shot(id: String) -> void:
 	check(root.get_texture().get_image().save_jpg(capture_dir+"/"+id+".jpg",.93)==OK,"保存游戏画面 "+id)
 
 func depart() -> bool:
+	if not await click("modes"):return false
 	if not await click("quick"):
 		return false
 	if game.page=="confirm":
