@@ -2,11 +2,13 @@ extends CanvasLayer
 
 signal choice(id: String)
 const Touch = preload("res://game/touch_controls.gd")
+const Broadcast = preload("res://game/broadcast_cover.gd")
 const PAPER := Color("#e6e0d1")
 const BRASS := Color("#dcb778")
 const ASH := Color("#bcbab1")
 const INK := Color("#151816")
 const ALERT := Color("#f29d86")
+const MENU_TARGET_DP := 48.0
 
 var safe := Control.new()
 var hud := Control.new()
@@ -14,6 +16,7 @@ var overlay := Control.new()
 var touch := Touch.new()
 var objective: Label
 var band: Label
+var noise: Label
 var stats: Label
 var vitals := VBoxContainer.new()
 var life: ProgressBar
@@ -27,6 +30,7 @@ var first_button: Button
 var crosshair: Label
 var inventory_button: Button
 var touch_mode := false
+var screen_dpi := DisplayServer.screen_get_dpi()
 var scroll: ScrollContainer
 var menu_finger := -1
 var pressed_button: Button
@@ -44,6 +48,9 @@ var pockets:Array[Button]=[]
 var vignette:=TextureRect.new()
 var reticle:Label
 var task_point:=Vector3.INF
+var broadcast: Broadcast
+var menu_page := ""
+var menu_shade: TextureRect
 
 func _ready() -> void:
 	touch_mode = OS.has_feature("mobile") or DisplayServer.is_touchscreen_available()
@@ -53,6 +60,7 @@ func _ready() -> void:
 	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	get_viewport().size_changed.connect(fit_safe_area)
+	get_viewport().size_changed.connect(fit_menu, CONNECT_DEFERRED)
 	fit_safe_area()
 	safe.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -89,6 +97,9 @@ func _ready() -> void:
 	objective = caption("",20)
 	objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	briefing.add_child(objective)
+	noise = caption("",18,ALERT)
+	briefing.add_child(noise)
+	noise.hide()
 
 	inventory_button = Button.new()
 	decorate_button(inventory_button)
@@ -186,6 +197,7 @@ func fit_safe_area() -> void:
 		safe.offset_bottom = area.end.y - get_viewport().get_visible_rect().end.y
 	if vignette.get_parent() != null:
 		bleed_full(vignette)
+	if is_instance_valid(menu_shade): bleed_full(menu_shade)
 
 func bleed_full(control: Control) -> void:
 	# 压暗/暗角要铺满整块屏幕（包括挖孔安全区外），内容本身仍留在 safe 内。
@@ -285,7 +297,16 @@ func show_prompt(value: String, fraction: float, actionable: bool, verb := "交�
 		touch.interact_ready = actionable
 		touch.queue_redraw()
 
-func menu(title: String, description: String, cover := false) -> void:
+func set_station(front: bool, muted: bool) -> void:
+	if not broadcast and not front: return
+	if not broadcast:
+		broadcast = Broadcast.new()
+		add_child(broadcast)
+		move_child(broadcast,0)
+	broadcast.tune(front,muted)
+
+func menu(title: String, description: String, cover := false, page := "") -> void:
+	menu_page = page
 	first_button = null
 	map_page=null
 	pin_buttons.clear()
@@ -299,13 +320,22 @@ func menu(title: String, description: String, cover := false) -> void:
 	touch.reset_input()
 	overlay.show()
 	var shade := TextureRect.new()
+	menu_shade = shade
 	var gradient := Gradient.new()
 	gradient.offsets = PackedFloat32Array([0,.35,.68,1])
 	gradient.colors = PackedColorArray([Color("#111410fa"),Color("#151711ee"),Color("#191b1540"),Color("#12141015")]) if cover else PackedColorArray([Color("#101310fa"),Color("#171a16f9"),Color("#1b1d18f2"),Color("#111411e8")])
+	if page == "title":
+		shade.hide()
+	elif page == "dialogue":
+		gradient.offsets = PackedFloat32Array([0,.55,.75,1])
+		gradient.colors = PackedColorArray([Color("#07101700"),Color("#07101700"),Color("#071017bd"),Color("#060e13fc")])
+	elif not page.is_empty():
+		gradient.colors = PackedColorArray([Color("#09121afa"),Color("#0e1b21ed"),Color("#121b228c"),Color("#141e2635")]) if cover else PackedColorArray([Color("#0b151ce9"),Color("#121b20cc"),Color("#0c151cf3"),Color("#08151bee")])
 	var surface := GradientTexture2D.new()
 	surface.gradient = gradient
-	surface.width = 128
-	surface.height = 1
+	surface.width = 1 if page == "dialogue" else 128
+	surface.height = 128 if page == "dialogue" else 1
+	surface.fill_to = Vector2.DOWN if page == "dialogue" else Vector2.RIGHT
 	shade.texture = surface
 	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -319,6 +349,48 @@ func menu(title: String, description: String, cover := false) -> void:
 	header.anchor_right = .42
 	header.anchor_top = .095 if cover else .15
 	header.add_theme_constant_override("separation",8)
+	if page == "title":
+		broadcast.masthead(self,title,description)
+	elif page == "dialogue":
+		# 舞台仍在：字幕靠下，换行向上长；播放键单独留出整块触控区。
+		header.anchor_right = .732
+		header.anchor_top = .926
+		header.anchor_bottom = .926
+		header.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		header.add_child(caption(title+"    /    "+menu_context,17,Color("#ffbf78")))
+		var line := caption(description,20 if touch_mode else 22,Color("#fffae9"))
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		header.add_child(line)
+	else:
+		menu_heading(title,description,cover)
+
+	scroll = ScrollContainer.new()
+	overlay.add_child(scroll)
+	scroll.anchor_left = .065 if cover else .475
+	scroll.anchor_right = .415 if cover else .93
+	scroll.anchor_top = (.54 if touch_mode else .50) if cover else .115
+	scroll.anchor_bottom = .96 if cover else .915
+	if page == "title":
+		scroll.anchor_right = .408
+		scroll.anchor_top = .52
+	elif page == "dialogue":
+		scroll.anchor_left = .761
+		scroll.anchor_right = .945
+		scroll.anchor_top = .775 if touch_mode else .841
+		scroll.anchor_bottom = .978
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	body = VBoxContainer.new()
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation",8 if page == "title" else 6)
+	scroll.add_child(body)
+	if touch_mode:
+		header.item_rect_changed.connect(fit_scroll.bind(cover))
+		body.minimum_size_changed.connect(fit_scroll.bind(cover))
+		# 等本页选项全部创建完；背包卡片等会在 option() 之后指定自己的最小高度。
+		fit_menu.call_deferred()
+
+func menu_heading(title: String, description: String, cover: bool) -> void:
 	var label := menu_context if not menu_context.is_empty() else ("城 南 电 台　 /　值 守 频 段" if cover else "城 南 电 台　 /　第 %02d 班"%watch_number)
 	header.add_child(caption(label,15,BRASS))
 	var dial := Control.new()
@@ -330,9 +402,9 @@ func menu(title: String, description: String, cover := false) -> void:
 		for i in 37:
 			var x := width*i/36.0
 			dial.draw_line(Vector2(x,5 if i%6==0 else 12),Vector2(x,16),Color("#aaa592"),1)
-		var needle := width*(.23+.2*(watch_number-1))
+		var needle := width*(.23+.2*posmod(watch_number-1,4))
 		dial.draw_rect(Rect2(needle,1,3,19),BRASS))
-	var heading := caption(title,76 if cover else 47)
+	var heading := caption(title,56 if cover and not menu_page.is_empty() else 76 if cover else 47)
 	heading.add_theme_font_override("font",serif)
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	header.add_child(heading)
@@ -340,18 +412,31 @@ func menu(title: String, description: String, cover := false) -> void:
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	header.add_child(sub)
 
-	scroll = ScrollContainer.new()
-	overlay.add_child(scroll)
-	scroll.anchor_left = .065 if cover else .475
-	scroll.anchor_right = .415 if cover else .93
-	scroll.anchor_top = (.54 if touch_mode else .50) if cover else .115
-	scroll.anchor_bottom = .96 if cover else .915
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	body = VBoxContainer.new()
-	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation",6)
-	scroll.add_child(body)
+func fit_menu() -> void:
+	if not touch_mode or not is_instance_valid(body): return
+	var scale := get_viewport().get_screen_transform().y.length()
+	if scale <= 0: return
+	var target := ceilf(MENU_TARGET_DP * screen_dpi / 160.0 / scale)
+	# 极小窗口（包括 64×64 的无头视口）即使一个按钮也可能超出字幕栏。
+	# 此处只有一句对应一个动作，按栏宽与可用高度约束，不让按钮中心落在裁切区外。
+	if menu_page == "dialogue":
+		target = minf(target, floorf(minf(overlay.size.y*.27, overlay.size.x*.18)))
+	for button: Button in body.find_children("*", "Button", true, false):
+		if not button.has_meta("base_height"):
+			button.set_meta("base_height", button.custom_minimum_size.y)
+		button.custom_minimum_size.y = maxf(button.get_meta("base_height"), target)
+
+func fit_scroll(cover: bool) -> void:
+	var height := (scroll.anchor_bottom - scroll.anchor_top) * overlay.size.y
+	var wanted := height
+	if cover:
+		# 封面优先完整露出三项；长菜单仍可滚动，副标题换行时让出空间。
+		var room := scroll.anchor_bottom * overlay.size.y - header.position.y - header.size.y - 12
+		wanted = minf(room, maxf(height, body.get_combined_minimum_size().y + 1))
+	elif menu_page == "dialogue":
+		wanted = maxf(height, body.get_combined_minimum_size().y + 1)
+	# scroll_vertical 按整像素滚动，避免末项下沿在滚到底时仍被裁掉。
+	scroll.offset_top = height - floorf(wanted)
 
 func manifest(names: Array, bag: Array, stock: Array) -> void:
 	var grid := GridContainer.new()
@@ -391,6 +476,8 @@ func option(id: String, value: String, disabled := false, container: Container=n
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	decorate_button(button)
 	button.disabled = disabled
+	if menu_page in ["title","story","difficulty","confirm","dialogue","chapter","ending","endless","endless_confirm"] and broadcast:
+		broadcast.plate(button, id != "quit" and not disabled and first_button == null)
 	button.pressed.connect(func(): choice.emit(id))
 	(container if container else body).add_child(button)
 	if not disabled and first_button==null:

@@ -317,7 +317,7 @@ static func return_line(s:State) -> String:
 	if s.watch==1 and d.lost.stage in ["shelf","proxy"]:return lead+"有两家人来认领同一袋饭。"
 	if s.watch==2 and d.signal.stage=="open":return lead+"末班车要改道，传单是真的吗？"
 	var need:int=s.living()-d.breaks.size()+int(d.sheltered)+2*int(d.couple=="home")-int(s.stock[0])
-	if s.clock>=258:return lead+("回油站决定去向。" if s.watch==2 else "回油站分晚饭，决定谁先吃。")
+	if s.clock>=258:return lead+("回油站决定去向。" if s.is_final_watch() else "回油站分晚饭，决定谁先吃。")
 	return lead+("今晚还缺 %d 份饭。"%need if need>0 else "口粮够了。听听街坊的消息。")
 
 static func question(s:State) -> String:

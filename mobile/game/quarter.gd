@@ -164,7 +164,8 @@ func build_station() -> void:
 	var bay := c+Vector3(-5,0,-5.9)
 	d.box(bay+Vector3(0,2.87,0),Vector3(5.6,.18,4.3),"#616e68",true)
 	if d.story_layout:
-		wall(bay+Vector3(2.66,0,-.61),2.98,true)
+		# 保留后墙的接缝与柜侧遮挡；隔板和它的碰撞一起收短，给轮椅脚托让出转弯空间。
+		wall(bay+Vector3(2.66,0,-1.20),1.80,true)
 	else:
 		wall(bay+Vector3(2.66,0,0),4.2,true)
 	wall(bay+Vector3(-1.55,0,2.1),2.12)

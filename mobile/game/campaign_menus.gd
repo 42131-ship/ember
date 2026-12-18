@@ -106,6 +106,18 @@ static func draw(game, page: String) -> void:
 			ui.option("respond/share","留下一份药",not game.has_resource(1))
 			ui.option("respond/closer","走近询问 · 可能受伤")
 		"journal":
+			if s.endless:
+				ui.menu("值守记录", "第 %d 天　完全爆发后\n在队 %d 人　存粮 %d 份" % [s.watch+1,s.living()-game.city.story.d.breaks.size(),s.stock[0]])
+				if game.city.active():
+					ui.option("letters","街坊来信与去向")
+					ui.paragraph(game.city.story.home_line())
+					if s.events.city.has("convoy"):ui.paragraph("外线　"+game.city.story.Convoy.note(game.city.story))
+				ui.section("今天发生的事")
+				for i in range(game.city.story.d.journal.size()-1,-1,-1):
+					var msg:Dictionary=game.city.story.d.journal[i]
+					ui.paragraph("%s　%s　%s"%[game.city.story.stamp(msg.time),msg.from,msg.text])
+				ui.option("pause","返回行囊")
+				return
 			ui.menu("值守记录", "第 %d 班　%s" % [s.watch+1,s.CHAPTERS[s.watch]])
 			if game.city.active():
 				ui.option("letters","街坊来信与去向")

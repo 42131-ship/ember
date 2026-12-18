@@ -98,6 +98,7 @@ static func advance(c) -> void:
 		if now==sig.effect and sig.stage=="shelved":
 			sig.known=true
 			sig.outcome="有人错过了河堤那班车。" if sig.authentic else "有人带着传单来道谢。幸好没赶去河堤。"
+			sig.aftermath="missed_bus" if sig.authentic else "corrected"
 			if not sig.authentic:
 				c.reputation("kitchen",1)
 				d.radio+=1
@@ -109,10 +110,12 @@ static func advance(c) -> void:
 			sig.stage="heard"
 			if sig.authentic:
 				sig.outcome="车灯从河堤亮了起来。候车的人在玻璃上画了个圈。"
+				sig.aftermath="guided"
 				d.radio+=1
 				c.reputation("shop",1)
 			else:
 				sig.outcome="河堤一片漆黑。等错车的人在回来的路上走散了。"
+				sig.aftermath="scattered"
 				c.reputation("shop",-1)
 				if not sig.private:
 					c.remember(3,"我带人去了河边。你信错了那张单子。",-2)

@@ -169,7 +169,7 @@ func base_menu(ui) -> void:
 			ui.option("leave_trace","放下自己追查的动静，留在电台")
 	else:
 		var why:=settle_block()
-		Pages.lead(ui,"settle" if s.watch<2 else "outcome","分晚饭，交班" if s.watch<2 else "决定明天去哪里",not why.is_empty())
+		Pages.lead(ui,"outcome" if s.is_final_watch() else "settle","决定明天去哪里" if s.is_final_watch() else "分晚饭，交班",not why.is_empty())
 		if not why.is_empty():ui.paragraph(why)
 	if d.relief.stage=="open":
 		ui.option("track/"+d.relief.at,"去"+Story.PLACES[d.relief.at]+"找互助车　·　余 %d 秒"%(int(d.relief.close)-int(d.sec)))
@@ -196,7 +196,7 @@ func radio_goal() -> String:
 		return State.NAMES[d.worker]+"想要离开　"+str(int(story.plan().go)-int(d.sec))+" 秒后出发"
 	if s.watch==2 and d.signal.stage=="forwarded" and d.signal.known and not d.signal.authentic:
 		return "旧传单可更正　%d 秒　%s"%[int(d.signal.effect)-int(d.sec),game.bearing(street.sites.base)]
-	if s.can_report():return "可以回台"+("交班" if s.watch<2 else "决定去向")+"　"+game.bearing(First.RADIO)
+	if s.can_report():return "可以回台"+("决定去向" if s.is_final_watch() else "交班")+"　"+game.bearing(First.RADIO)
 	if d.goal=="none":return "按自己的打算走　·　行囊可查看来信"
 	var goal:String=d.goal
 	if goal=="flat" and d.couple!="waiting":goal="base"
@@ -313,10 +313,11 @@ func choice(id:String) -> bool:
 				game.open_menu("repack")
 		"settle","outcome":
 			if game.at_base() and game.page=="base" and s.can_report() and settle_block().is_empty():
-				game.open_menu("settle" if s.watch<2 else "outcome")
+				game.open_menu("outcome" if s.is_final_watch() else "settle")
 		"dest":
 			if game.page not in ["settle","outcome"] or not game.at_base() or not settle_block().is_empty():return true
 			if not story.settle(parts[1]):return true
+			game.district.weather.rainy_city=int(story.d.crisis)==0
 			game.recon.setup(game)
 			game.last_dispatch=-1
 			game.population_shift=-1

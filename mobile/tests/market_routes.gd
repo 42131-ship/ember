@@ -3,11 +3,19 @@ extends "res://tests/campaign_run.gd"
 const CENTER: Vector3 = District.CENTERS[1]
 const DOOR := CENTER+District.LOADING_DOOR
 const CACHE := "超市/0"
+const LISTENER := "test/chime"
+const DEFAULT_SEED := 314159
+var run_seed := DEFAULT_SEED
 var capture_dir := ""
 
 func tap(button: Control) -> void:
 	await frames(4)
+	game.ui.scroll.ensure_control_visible(button)
+	await frames(3)
 	var at := button.get_global_rect().get_center()
+	if not game.ui.scroll.get_global_rect().has_point(at):
+		check(false,"滚动后按钮仍不可见："+str(button.get_meta("choice","")))
+		return
 	for down in [true,false]:
 		var event := InputEventScreenTouch.new()
 		event.position=at
@@ -22,7 +30,7 @@ func click(id: String) -> bool:
 		if button.get_meta("choice","")==id and not button.disabled:
 			await tap(button)
 			return true
-	return check(false,"缺少可用按钮 "+id)
+	return check(false,"缺少可用按钮 "+id+" / "+game.page)
 
 func shot(id: String) -> void:
 	if capture_dir.is_empty():
@@ -38,6 +46,7 @@ func depart() -> bool:
 		return false
 	if game.page=="confirm":
 		await click("begin")
+	print("SEED ",game.state.seed_value)
 	if not await walk_use(District.BASE+Vector3(-2,0,-2.35),"值班电台"):
 		return false
 	if not check(game.page=="base","走到油站接班"):
@@ -47,20 +56,26 @@ func depart() -> bool:
 	return check(game.state.items.count(0)==1,"新周目领到一卷绷带")
 
 func run() -> void:
-	var args := OS.get_cmdline_user_args()
-	if not args.is_empty():
-		capture_dir=args[0]
-	path="user://ember_routes_%d.cfg"%Time.get_ticks_usec()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--seed="):
+			run_seed = arg.get_slice("=",1).to_int()
+		else:
+			capture_dir = arg
+	path="user://ember_routes_%d_%d.cfg"%[OS.get_process_id(),Time.get_ticks_usec()]
 	game=preload("res://campaign.tscn").instantiate()
 	game.state.save_path=path
 	root.add_child(game)
 	game.ui.touch_mode=true
 	await frames(5)
+	# 保留实际菜单开局。默认回归可复现，抽测时传 --seed=N 并记录各局种子。
+	seed(run_seed)
+	print("MARKET_RUN_SEED ",run_seed)
 	if await depart():
 		await front_route()
 	for branch in ["wrapped","dropped"]:
 		game.open_menu("pause")
 		await click("title_save")
+		if not check(game.page=="title","滚动到暂停末项并返回标题："+branch):break
 		if await depart():
 			await alley_route(branch)
 	game.started=false
@@ -89,6 +104,14 @@ func alley_route(branch: String) -> void:
 	game.survivor.model.rotation.y=PI
 	game.refresh_hud()
 	check(game.focus.get("kind")=="chime","从巷内能看见铁罐提示")
+	# 有些种子到门前已经打倒了附近唯一的感染者。两条支线在走过的巷口放同一个
+	# 听者，只停用移动与碰撞，仍由游戏的墙体衰减、听力与存档流程处理铁罐声。
+	game.spawn(LISTENER,0,CENTER+Vector3(9.4,0,-7),{"seed":42})
+	if not check(game.enemies.back().tag==LISTENER,"卸货巷有固定听者"): return
+	var listener := game.enemies.back() as Campaign.Enemy
+	listener.process_mode = Node.PROCESS_MODE_DISABLED
+	listener.collision_layer = 0
+	listener.hide()
 	if branch=="wrapped":
 		await shot("alley")
 		game.queue_action(&"interact")
@@ -106,13 +129,27 @@ func alley_route(branch: String) -> void:
 	if not check(await walk(DOOR+Vector3(0,0,1.22)),"从卸货门跨入库房"):
 		return
 	check(game.state.events.get("market_chime","")==branch,"门槛结果 "+branch)
+	# 取解绳/落罐当帧保存的现场，不用跨门一米后可能被视线和脚步覆盖的实时目标。
+	var snapshot: Dictionary = game.state.events.population.list
+	var ear: Dictionary = snapshot.get(LISTENER,{})
+	check(not ear.is_empty(),"门槛检查点包含固定听者")
+	var heard_door: bool = not ear.is_empty() and ear.alert>0 and ear.mode=="循声" and DOOR.is_equal_approx(ear.last_known)
+	check(heard_door==(branch=="dropped"),"固定听者只在落罐时循声追踪门口："+branch)
+	game.enemies.erase(listener)
+	listener.queue_free()
 	if branch=="dropped":
 		check(game.state.items.count(0)==1,"直接穿过保留绷带")
-		var heard := false
+		var natural := 0
+		var still_tracking := 0
 		for enemy in game.enemies:
+			var saved: Dictionary = snapshot.get(enemy.tag,{})
+			if not saved.is_empty() and saved.alert>0 and saved.mode=="循声" and DOOR.is_equal_approx(saved.last_known):
+				natural+=1
 			if enemy.alert>0 and enemy.last_known.distance_to(DOOR)<.1:
-				heard=true
-		check(heard,"铁罐声确实改变附近感染者的追踪目标")
+				still_tracking+=1
+		print("CHIME fixed=",heard_door," natural_at_drop=",natural," after_walk=",still_tracking)
+		if run_seed==DEFAULT_SEED:
+			check(natural>0,"默认种子下自然生成的感染者也循声追踪门口")
 	game.checkpoint()
 	var count := game.state.items.size()
 	game.start_run(false)

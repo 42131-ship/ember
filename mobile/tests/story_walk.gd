@@ -3,7 +3,7 @@ extends SceneTree
 const Game = preload("res://game/story_game.gd")
 const StoryWorld = preload("res://game/story_world.gd")
 var game: Game
-var path := "user://ember_story_test_%d.cfg" % Time.get_ticks_usec()
+var path := "user://ember_story_test_%d_%d.cfg" % [OS.get_process_id(),Time.get_ticks_usec()]
 var failed := false
 var dest := ""
 var level := "standard"
@@ -57,16 +57,23 @@ func acts() -> void:
 	tap_point(at,false)
 	await frames(4)
 
+func load_scene() -> void:
+	if is_instance_valid(game):
+		game.queue_free()
+		await process_frame
+	game=preload("res://story.tscn").instantiate()
+	game.save_path=path
+	root.add_child(game)
+	game.ui.touch_mode=true
+	game.show_title()
+	await frames(6)
+
 func run() -> void:
 	for word in OS.get_cmdline_user_args():
 		if word in ["easy","standard","survival"]:level=word
 		elif DisplayServer.get_name()!="headless":dest=word
 	root.size=Vector2i(1152,648)
-	game=preload("res://story.tscn").instantiate()
-	game.save_path=path
-	root.add_child(game)
-	game.ui.touch_mode=true
-	await frames(6)
+	await load_scene()
 	await shot("title")
 	await tap("story")
 	await tap("new")
@@ -79,13 +86,15 @@ func run() -> void:
 		if i==0:check(not game.world.nurse.visible and game.enemies.is_empty(),"开局没有苏晚或主动攻击的感染者")
 		if i==17:check(game.world.nurse.visible,"第四章才看见苏晚")
 		if i==16:
+			var expected := game.history.duplicate(true)
 			game.pause()
 			if game.page=="pause":
 				await tap("title")
+				await load_scene()
 				await tap("story")
 				await tap("continue")
 				if game.page=="chapter":await tap("chapter")
-				check(game.step==16 and game.history.size()>10,"跨章存档保留已知剧情")
+				check(game.step==16 and game.history==expected and expected.size()>10 and game.difficulty==["easy","standard","survival"].find(level),"重建场景从磁盘恢复剧情和难度")
 		var still:=0
 		var last:=game.survivor.position
 		for j in 1350:
@@ -111,14 +120,36 @@ func run() -> void:
 		if i==15:
 			await frames(102)
 		while game.page=="dialogue":
-			await tap("next_line")
+			if not await tap("next_line"):break
 		if not check(game.step==i+1,"完成步骤 %d"%i):break
+		var saved := Game.Checkpoint.read_slot(path)
+		if not check(not game.save_pending and saved.get("step")==i+1 and saved.get("history")==game.history and saved.get("health")==game.health, "写入并读回检查点 %d"%[i+1]):
+			print("存档失败 步号=",game.step," 坐标=",game.survivor.position," yaw=",game.survivor.yaw.rotation.y," pitch=",game.survivor.pitch.rotation.x," 生命=",game.health)
 	if check(game.page=="ending" and game.step==27,"听完第五章最后的问话"):
 		await shot("end")
+		var log_before := game.history.duplicate(true)
+		var main_hash := FileAccess.get_sha256(path)
+		var backup_hash := FileAccess.get_sha256(path+".bak")
+		var final_lines: Array = Game.Story.STEPS[-1][4]
+		check(not game.save_pending and game.checkpoint_data.get("step")==27 and Game.Checkpoint.read_slot(path+".bak").get("step")==26 and not main_hash.is_empty() and not backup_hash.is_empty(), "通关进度和上一步备份均已保存")
+		for replay in 2:
+			await tap("title")
+			if replay==1: await load_scene()
+			await tap("story")
+			await tap("continue")
+			for i in final_lines.size():
+				var copy := str(final_lines[i]).get_slice("｜",1) if "｜" in final_lines[i] else str(final_lines[i])
+				if not check(game.page=="dialogue" and game.ui.header.get_child(-1).text==copy, "第 %d 次重听通话　第 %d 句" % [replay+1,i+1]): break
+				if replay==0 and i==1: await shot("replay")
+				await tap("next_line")
+			check(game.page=="ending" and game.step==27 and game.history==log_before, "重听回到篇末，历史与步号保持不变")
+			check(FileAccess.get_sha256(path)==main_hash and FileAccess.get_sha256(path+".bak")==backup_hash, "重听保持主档和备份内容不变")
 		await tap("title")
 		await tap("story")
 		await tap("continue")
-		check(game.page=="ending" and game.history[-1].line.contains("谁还能走"),"完成后可继续回到篇末")
+		await tap("next_line")
+		game.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+		check(game.page=="ending" and game.history==log_before and FileAccess.get_sha256(path)==main_hash and FileAccess.get_sha256(path+".bak")==backup_hash, "重听中途用系统返回键退出，进度与历史不变")
 	for suffix in ["",".bak",".tmp"]:
 		var at:=ProjectSettings.globalize_path(path+suffix)
 		if FileAccess.file_exists(at):DirAccess.remove_absolute(at)

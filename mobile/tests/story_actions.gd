@@ -1,0 +1,60 @@
+extends "res://tests/story_walk.gd"
+## 后仓取消、重试和重新取罐，用剧情走查的触摸事件与独立存档。
+
+func run() -> void:
+	await load_scene()
+	game.step = 15
+	game.survivor.position = StoryWorld.SEATS[15] + Vector3(0,0,1.09)
+	game.heading(0.0)
+	game.apply_checkpoint()
+	game.restore_checkpoint()
+	await tap("chapter")
+	check(game.update_hud() and game.world.can.visible, "后仓罐头可取")
+	await acts()
+	await frames(20)
+	var remaining := game.search_left
+	check(remaining > 0.0 and game.survivor.focusing and game.figure.low, "抽罐时收低身形并聚焦")
+	game.touch_action(&"interact")
+	await frames(2)
+	check(game.search_left < remaining and game.history.is_empty(), "连续按交互不会重置计时或提前推进")
+	remaining = game.search_left
+	game.notification(NOTIFICATION_APPLICATION_PAUSED)
+	await frames(4)
+	check(game.page == "pause" and game.search_left == remaining, "切后台暂停搜寻计时")
+	await tap("resume")
+	game.survivor.position = StoryWorld.SEATS[15] + Vector3(0,0,2.6)
+	await frames(4)
+	check(game.search_left == 0.0 and not game.quiet and not game.survivor.focusing and not game.figure.low, "离开后取消搜寻并解除聚焦")
+	check(game.step == 15 and game.history.is_empty() and game.world.can.visible, "取消后罐头和进度保持原状")
+	await frames(15)
+	check(is_zero_approx(game.survivor.focus_weight), "取消后镜头恢复正常视野")
+	game.survivor.position = game.checkpoint_data.position
+	await frames(9)
+	await acts()
+	check(game.search_left > remaining, "再次取罐从头计时")
+	game.pause()
+	await tap("title")
+	check(game.page == "title" and not game.quiet and not game.survivor.focusing, "搜寻中返回标题清理临时状态")
+	await tap("story")
+	await tap("continue")
+	await tap("chapter")
+	await acts()
+	check(game.step == 15 and game.quiet and game.history.is_empty(), "继续后能重新搜寻")
+	game.attack_delay = 0.0
+	game.take_hit(500,0)
+	check(game.page == "fallen" and not game.survivor.focusing and game.search_left == 0.0, "搜寻中倒下清理临时状态")
+	await tap("retry")
+	await tap("chapter")
+	check(game.page == "field" and game.step == 15 and not game.figure.low and game.world.can.visible, "重试后仍可取罐")
+	await acts()
+	await frames(102)
+	check(game.page == "dialogue" and not game.survivor.focusing and not game.figure.low, "成功取罐进入对白时已经退出搜寻")
+	await tap("next_line")
+	check(game.step == 16 and game.history.size() == 1 and not game.world.can.visible, "取罐只记一条历史、推进一步")
+	game.queue_free()
+	await process_frame
+	for suffix in ["", ".bak", ".tmp"]:
+		var file := ProjectSettings.globalize_path(path + suffix)
+		if FileAccess.file_exists(file): DirAccess.remove_absolute(file)
+	print("STORY_ACTIONS_FAILED" if failed else "STORY_ACTIONS_OK")
+	quit(1 if failed else 0)

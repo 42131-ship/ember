@@ -35,7 +35,7 @@ static func recent(ui,story:Story,container:Control) -> void:
 	ink_card(ui,container,story.stamp(msg.time)+"   /   "+msg.from,msg.text,ui.BRASS)
 
 static func status(story:Story) -> String:
-	return "%s · %s　%s\n%s"%[MONTH[story.s.watch],story.stamp(story.d.sec),Story.CRISES[story.d.crisis],story.home_line()]
+	return "%s · %s　%s\n%s"%[MONTH[posmod(story.s.watch,MONTH.size())],story.stamp(story.d.sec),Story.CRISES[story.d.crisis],story.home_line()]
 
 static func caption_for(place:String,story:Story) -> String:
 	if place.begins_with("friend"):return State.NAMES[int(place.trim_prefix("friend"))]
@@ -126,7 +126,7 @@ static func draw(game,page:String) -> void:
 			ink_card(ui,ui.header,"借车条  /  修车铺",story.cart_line()+"。"+("请在收摊前还车。" if d.cart=="player" else ""),ui.BRASS)
 			ui.option("city_back","收起来")
 			var row:=Grid.columns(ui,2)
-			for pair in [["plans","三日后的去向"],["journal","值守与单据"]]:
+			for pair in ([["journal","值守与单据"]] if s.endless else [["plans","三日后的去向"],["journal","值守与单据"]]):
 				var b:Button=ui.option(pair[0],pair[1],false,row)
 				b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			ui.section("记下方向　·　只提示来向")
@@ -145,18 +145,19 @@ static func draw(game,page:String) -> void:
 				b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			if DIRECTION.has(d.goal):ui.paragraph(DIRECTION[d.goal])
 			if d.relief.stage=="open":ui.paragraph(Story.PLACES[d.relief.at]+"　"+Story.Relief.line(story))
-			if s.watch>0:ui.paragraph(Story.Cases.note(story))
+			if s.watch>0 and not s.endless:ui.paragraph(Story.Cases.note(story))
+			if s.endless and d.has("convoy"):ui.paragraph("外线　"+Story.Convoy.note(story))
 			ui.section("收听记录　·　新近的在前")
 			for i in range(d.journal.size()-1,-1,-1):
 				var msg:Dictionary=d.journal[i]
-				ink_card(ui,ui.body,"%s   %s   /   %s"%[MONTH[msg.day],story.stamp(msg.time),msg.from],msg.text,ui.BRASS if msg.day==s.watch else ui.ASH)
+				ink_card(ui,ui.body,"%s   %s   /   %s"%[MONTH[posmod(int(msg.day),MONTH.size())],story.stamp(msg.time),msg.from],msg.text,ui.BRASS if msg.day==s.watch else ui.ASH)
 		"neighbour":
 			var place:String=city.place
 			if city.First.meeting(game,place):return
 			ui.menu(caption_for(place,story),story.site_line(place))
 			if d.trail.has(place) and str(d.trail[place].text)!=story.site_line(place) and not (place==d.relief.at and d.relief.stage=="open"):
 				var clue:Dictionary=d.trail[place]
-				ink_card(ui,ui.header,"留下的字  /  "+MONTH[clue.day]+" "+story.stamp(clue.time),clue.text,ui.BRASS)
+				ink_card(ui,ui.header,"留下的字  /  "+MONTH[posmod(int(clue.day),MONTH.size())]+" "+story.stamp(clue.time),clue.text,ui.BRASS)
 			ui.section("街坊见面　·　"+story.stamp(d.sec))
 			choices(ui,game,place)
 			ui.option("field","回到街上")
@@ -203,7 +204,7 @@ static func draw(game,page:String) -> void:
 			ui.section("留下的声音")
 			for i in range(d.journal.size()-1,-1,-1):
 				var msg:Dictionary=d.journal[i]
-				ui.paragraph("%s  %s　%s　%s"%[MONTH[msg.day],story.stamp(msg.time),msg.from,msg.text])
+				ui.paragraph("%s  %s　%s　%s"%[MONTH[posmod(int(msg.day),MONTH.size())],story.stamp(msg.time),msg.from,msg.text])
 		"same":
 			ui.menu("如果那天","街区 %d　/　回到相同的清晨。物资、天气和人物打算按原局重新生成。确认后会覆盖当前进度，旧磁带仍保留。"%city.selected_seed)
 			ui.option("tapes" if not game.started else "ending","先留着这个故事")

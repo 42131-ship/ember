@@ -4,6 +4,7 @@ extends RefCounted
 const State = preload("res://game/campaign_state.gd")
 const Cases = preload("res://game/city_cases.gd")
 const Relief = preload("res://game/city_relief.gd")
+const Convoy = preload("res://game/city_convoy.gd")
 const CRISES := ["连日暴雨","水站停供","分区停电"]
 const PLEDGES := ["送一份药到卫生站","把饮水送到卫生站","给卫生站带一份燃料"]
 const PLACES := {"shop":"修车铺","kitchen":"早餐铺","flat":"梧桐里","base":"油站","clinic":"卫生站","market":"兴隆百货","corner":"二十四时便利","parcel":"快递驿站","sewing":"裁缝店","club":"社区活动室","printer":"打印店"}
@@ -65,12 +66,7 @@ func setup(state: State, fresh: bool) -> void:
 			d.traits.append(roll("脾气/%d"%i,3))
 			s.crew[i].memory=PERSONAL[i]
 		for day in 3:
-			d.plans.append({
-				"run":65+roll("取粮/%d"%day,37), "go":131+roll("赴约/%d"%day,31),
-				"shop":72+roll("来车/%d"%day,29), "stray":92+roll("敲门/%d"%day,60),
-				"market":"market" if bool(d.market_first)!=(day==1) else "corner",
-				"rumour":31+roll("传话/%d"%day,30), "visitor":roll("过客/%d"%day,3)
-			})
+			d.plans.append(make_plan(day))
 	else:
 		d=s.events.get("city",{})
 	if active() and int(d.shift)!=s.watch and s.ending.is_empty():
@@ -79,8 +75,23 @@ func setup(state: State, fresh: bool) -> void:
 func active() -> bool:
 	return not d.is_empty()
 
+func make_plan(day:int) -> Dictionary:
+	# 保持旧街坊的三天种子不变。再往后只生成并保存当天的班表，留住临时改道。
+	var diverted := day == 1 if day < 3 else roll("取粮路/%d"%day,2)==1
+	var roster := {
+		"run":65+roll("取粮/%d"%day,37), "go":131+roll("赴约/%d"%day,31),
+		"shop":72+roll("来车/%d"%day,29), "stray":92+roll("敲门/%d"%day,60),
+		"market":"market" if bool(d.market_first)!=diverted else "corner",
+		"rumour":31+roll("传话/%d"%day,30), "visitor":roll("过客/%d"%day,3)
+	}
+	if day>=3:roster.day=day
+	return roster
+
+func on_outer_line() -> bool:
+	return s.endless and s.watch>=3
+
 func plan() -> Dictionary:
-	return d.plans[s.watch]
+	return d.today if on_outer_line() else d.plans[s.watch]
 
 func stamp(sec: int) -> String:
 	var minutes:=360+int(sec*3.6)
@@ -127,6 +138,14 @@ func company() -> int:
 func begin_day() -> void:
 	d.shift=s.watch
 	d.sec=0
+	if on_outer_line():
+		d.today=make_plan(s.watch)
+		if (s.watch-3)%2==0:
+			# 卫生站一个缺口持续两天。新状况不会抹掉旧凭据或改写已经送达的货。
+			d.crisis=(int(d.crisis)+1+roll("轮换/%d"%s.watch,2))%CRISES.size()
+			d.delivered.erase("clinic")
+			d.water_shared=false
+			log_line("值班员","今天起，城南"+CRISES[d.crisis]+"。卫生站要重新登记物资。",false)
 	d.broadcast=""
 	d.day_job="idle"
 	d.worker=-1
@@ -154,15 +173,16 @@ func begin_day() -> void:
 	else:
 		d.goal="clinic" if not d.delivered.has("clinic") else "kitchen"
 		log_line("卫生站",("昨晚的东西收到了。还缺人手。" if d.delivered.has("clinic") else "还能听见吗？"+PLEDGES[d.crisis]+"，赶在天黑以前。"),false)
-		if d.couple=="school":
+		if d.couple=="school" and s.watch<=2:
 			log_line("杜姨","被单我带到小学去了。"+("早餐铺留的那两碗粥，你们记得领。" if int(d.gift)>0 else "这边有灯，我老伴终于睡着了。"),false)
-		elif d.couple=="home":
+		elif d.couple=="home" and s.watch<=2:
 			log_line("陈伯","两双筷子洗干净了。我去门口替你们看车。",false)
-		elif d.couple=="missing":
+		elif d.couple=="missing" and s.watch<=2:
 			log_line("门卫","梧桐里还有一盏灯亮着。敲了门，里面没有回声。",false)
 	log_line("方姨","我去%s看看还有没有米。要换粥的，等我回来。"%PLACES[plan().market])
 	Cases.start(self)
 	Relief.start(self)
+	if on_outer_line():Convoy.start(self)
 	if d.cart=="player":
 		log_line("车行","三轮借条还在我这儿，别忘了你答应过的事。",false)
 	dirty=true
@@ -432,7 +452,7 @@ func tick() -> void:
 			log_line("修车铺","我去卫生站，三轮晚点还。")
 		if t==int(p.shop)+74 and d.cart=="haul":
 			d.cart="shop"
-			d.spare+=1
+			d.spare=mini(4,int(d.spare)+1) if s.endless else int(d.spare)+1
 			trace_at("shop","车上带回一包拆下来的零件。")
 			log_line("贺师傅","回来了，拆下来一个能用的零件。")
 	if (t==int(d.due) or (t==int(p.stray) and s.watch>0)) and d.resident=="none":
@@ -453,6 +473,7 @@ func tick() -> void:
 		log_line("车行","空位给你留了一天。明天还有人用车。")
 	Cases.advance(self)
 	Relief.advance(self)
+	if on_outer_line():Convoy.advance(self)
 	if t==258:
 		log_line("值班台","夜间频段已开。你可以回油站，也可以再跑一趟。")
 	relay()
@@ -514,6 +535,9 @@ func cart_line() -> String:
 	return {"shop":"三轮停在修车铺","player":"你拿着三轮车钥匙","garage":"贺师傅推车去梧桐里了","crew":"车让同伴借走了","haul":"车在送零件","flat":"车落在梧桐里了"}[d.cart]
 
 func site_line(place:String) -> String:
+	if on_outer_line():
+		var outer:=Convoy.line(self,place)
+		if not outer.is_empty():return outer
 	if place==d.relief.at and d.relief.stage=="open":return Relief.line(self)
 	match place:
 		"shop":
@@ -546,6 +570,7 @@ func actions(place:String) -> Array:
 	var pending:bool=d.couple=="waiting" and d.rescue=="idle"
 	Relief.offer(self,place,options)
 	Cases.offer(self,place,options)
+	if on_outer_line():Convoy.offer(self,place,options)
 	match place:
 		"radio":
 			if d.broadcast=="" and t<=205:
@@ -620,7 +645,7 @@ func do_action(place:String, code:String) -> bool:
 			break
 	if not allowed:
 		return false
-	if Cases.act(self,place,code) or Relief.act(self,code):
+	if (on_outer_line() and Convoy.act(self,place,code)) or Cases.act(self,place,code) or Relief.act(self,code):
 		dirty=true
 		return true
 	match code:
@@ -783,7 +808,7 @@ func learn(site:String, token:String) -> void:
 		"公寓":"住户簿上那户人名下面压着一个旧号码，可以用来联系车队。",
 		"诊所":"值班簿附了求助条。"+PLEDGES[d.crisis]+"。",
 		"便利店":"柜台下面是备用频道的频率。",
-		"路障":"抄下夜车呼号。三天后，也许能用得上。"
+		"路障":"抄下夜车呼号。接驳的人也用这条频段。" if s.endless else "抄下夜车呼号。三天后，也许能用得上。"
 	}
 	log_line("抄件",lines.get(site,"抄到一段可用的频率。"))
 
@@ -807,7 +832,7 @@ func route_reason(route:String) -> String:
 func settle(route:String) -> bool:
 	if not active() or not s.ending.is_empty() or not s.can_report() or on_trip() or d.couple=="escort" or d.resident=="waiting":
 		return false
-	var final:=s.watch==2
+	var final:=s.is_final_watch()
 	if final and not route_reason(route).is_empty() or not final and route!="next":
 		return false
 	advance(300)

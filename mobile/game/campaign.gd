@@ -8,8 +8,11 @@ const UI = preload("res://game/field_ui.gd")
 const Menus = preload("res://game/campaign_menus.gd")
 const Audio = preload("res://game/field_audio.gd")
 const ActorPose = preload("res://game/actor_pose.gd")
+const Modes = preload("res://game/mode_switch.gd")
 
 var state := State.new()
+var mode_data := {}
+var save_error := ""
 const Tapes=preload("res://game/city_tapes.gd")
 var city:=preload("res://game/city_control.gd").new()
 var atlas:=preload("res://game/field_atlas.gd").new()
@@ -106,9 +109,32 @@ func _ready() -> void:
 	title_camera.fov=51
 	add_child(title_camera)
 	title_camera.look_at(Vector3(-2.99,1.18,30.34))
+	if mode_data.has("endless_path"):
+		state.endless = true
+		state.save_path = mode_data.endless_path
+		ui.touch_mode = mode_data.get("touch",ui.touch_mode)
+		var fresh := bool(mode_data.get("fresh",false))
+		if fresh:
+			has_save = state.restore()
+			state.events.silent = mode_data.get("muted",false)
+		start_run(fresh,mode_data.get("seed",0))
+		return
 	has_save = state.restore()
 	if has_save:district.refuge.meal(state)
 	open_menu("title")
+
+func return_to_story(recover := false) -> void:
+	if has_meta("changing_mode"): return
+	if started:
+		checkpoint()
+		if not save_error.is_empty():
+			open_menu("pause" if state.ending.is_empty() else "ending")
+			return
+	started = false
+	audio.stop_all()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Modes.open(self,Modes.STORY,{"story_path":mode_data.story_path,"endless_path":state.save_path,
+		"muted":audio.muted,"touch":ui.touch_mode,"recover":recover})
 
 func apply_detail(low:bool) -> void:
 	district.economy=low
@@ -120,6 +146,9 @@ func apply_detail(low:bool) -> void:
 		Engine.max_fps=30 if low else 60
 
 func open_menu(next: String) -> void:
+	if next=="title" and state.endless:
+		return_to_story(not started)
+		return
 	if next=="ending" and city.active():next="retell"
 	if next=="map" and page in ["field","pause"]:
 		map_floor=atlas.storey(survivor.position)
@@ -183,11 +212,17 @@ func field() -> void:
 func start_run(fresh: bool, seed_override := 0) -> void:
 	if fresh:
 		var path := state.save_path
+		var endless := state.endless
 		var recordings:=Tapes.recorded(state).duplicate(true)
 		var preferences:={}
 		for setting in ["heard_intro","silent","side","sens","fine","view_b","economy"]:
 			if state.events.has(setting):preferences[setting]=state.events[setting]
 		state = State.new()
+		state.endless = endless
+		if endless:
+			city.requested = true
+			city.guide_requested = true
+			quick_start = false
 		state.events.merge(preferences)
 		if not recordings.is_empty():state.events.tapes=recordings
 		state.save_path = path
@@ -200,6 +235,8 @@ func start_run(fresh: bool, seed_override := 0) -> void:
 	elif not state.restore():
 		open_menu("title")
 		return
+	else:
+		has_save = true
 	if not state.events.has("compact_streets"):
 		state.position = District.BASE
 		state.events["compact_streets"] = true
@@ -304,8 +341,10 @@ func checkpoint() -> void:
 	var error := state.save()
 	if error==OK:
 		has_save = true
+		save_error = ""
 	else:
-		notice("存档写入失败：" + error_string(error))
+		save_error = "尚未保存：" + error_string(error) + "。请留在本局，稍后再试。"
+		notice(save_error,5)
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_PREDELETE and is_instance_valid(audio) and audio.is_inside_tree():
@@ -322,6 +361,12 @@ func _notification(what: int) -> void:
 		checkpoint()
 
 func choose(id: String) -> void:
+	if has_meta("changing_mode"):return
+	if state.endless:
+		if id=="title_save":
+			return_to_story(true)
+			return
+		if id in ["quick","new","begin","continue","life_start","teach_again","modes","plans","tapes"]:return
 	if city.choice(id):return
 	var bits := id.split("/")
 	match bits[0]:
@@ -1208,6 +1253,7 @@ func use_stairs() -> void:
 func objective_hint() -> String:
 	if not state.home_owned:
 		return bearing(District.BASE+Vector3(-2,0,-3))
+	if city.active():return city.radio_goal()
 	for index in state.RECORDS[state.watch].size():
 		if not state.papers.has("%d:%d"%[state.watch,index]):
 			var site:=District.NAMES.find(state.RECORDS[state.watch][index])
@@ -1300,19 +1346,20 @@ func refresh_hud() -> void:
 	ui.show_pockets(state)
 	ui.task_point=visible_paper()
 	var phases := ["拂晓","白昼","黄昏","夜晚"]
-	ui.band.text = "电台　/　第 %02d 班　·　%s　%s" % [state.watch+1,phases[state.phase()],district.weather.title()]
-	var task := state.needed() if state.home_owned else "接通油站电台"
-	ui.objective.text = task+"　"+objective_hint()
-	if state.ready_to_report() and not state.can_report():
-		if bool(state.events.get("quick",false)) or state.patrol_count()>=2:
-			ui.objective.text="回油站　"+direction_to(District.BASE)+"　"+radio_status()
-		else:
-			ui.objective.text=dispatch_summary()+"　"+radio_status()
-
 	if city.active():
-		ui.band.text="第 %d 天　%s　/　%s　%s"%[state.watch+1,city.story.stamp(city.story.d.sec),district.weather.title(),city.story.CRISES[city.story.d.crisis]]
+		var phase_name:String = phases[state.phase()]+"　" if state.endless else ""
+		ui.band.text="第 %d 天　%s%s　/　%s　%s"%[state.watch+1,phase_name,city.story.stamp(city.story.d.sec),district.weather.title(),city.story.CRISES[city.story.d.crisis]]
 		ui.objective.text=city.radio_goal()
 		city.First.refresh(self)
+	else:
+		ui.band.text = "电台　/　第 %02d 班　·　%s　%s" % [state.watch+1,phases[state.phase()],district.weather.title()]
+		var task := state.needed() if state.home_owned else "接通油站电台"
+		ui.objective.text = task+"　"+objective_hint()
+		if state.ready_to_report() and not state.can_report():
+			if bool(state.events.get("quick",false)) or state.patrol_count()>=2:
+				ui.objective.text="回油站　"+direction_to(District.BASE)+"　"+radio_status()
+			else:
+				ui.objective.text=dispatch_summary()+"　"+radio_status()
 	var aim:=recon.guidance()
 	if not aim.is_empty():
 		ui.objective.text+="\n"+aim

@@ -2,6 +2,8 @@ extends RefCounted
 
 const Scavenge = preload("res://game/scavenging.gd")
 const SAVE_VERSION := 1
+const DISTRICT_PATH := "user://ember_district_v1.cfg"
+const ENDLESS_PATH := "user://ember_endless_v1.cfg"
 const WATCH_SECONDS := 720.0
 const NAMES := ["梁野", "苏晚", "周桥", "鲁青", "沈老师"]
 const ROLES := ["骑手", "护士", "汽修工", "保安", "退休教师"]
@@ -50,7 +52,13 @@ var shield := 0
 var lamp := 0.0
 var position := Vector3(0, 0.08, 43)
 var angle := 0.0
-var save_path := "user://ember_district_v1.cfg"
+# 模式和槽位由入口指定，绝不从存档覆盖。
+var save_path := DISTRICT_PATH
+var endless := false
+var slot_notice := ""
+
+func is_final_watch() -> bool:
+	return not endless and watch == CHAPTERS.size() - 1
 
 func begin(new_seed: int) -> void:
 	seed_value = new_seed
@@ -70,13 +78,15 @@ func phase() -> int:
 	return 3
 
 func watch_seconds() -> float:
-	if events.has("city"):
+	if endless or events.has("city"):
 		return 300.0
 	return 90.0 if bool(events.get("quick",false)) else WATCH_SECONDS
 
 func can_report() -> bool:
-	if events.has("city"):
-		return home_owned and clock>=258.0 and ending.is_empty()
+	if not ending.is_empty():
+		return false
+	if endless or events.has("city"):
+		return home_owned and clock>=258.0
 	var enough_patrols := bool(events.get("quick",false)) or patrol_count()>=2
 	return home_owned and ready_to_report() and enough_patrols and (clock >= watch_seconds() * .86 or events.has("early/%d"%watch))
 
@@ -88,13 +98,15 @@ func patrol_count() -> int:
 	return count
 
 func needed() -> String:
+	if endless:
+		return "第 %d 天 · 回油站分晚饭" % (watch+1) if can_report() else "第 %d 天 · 收听街坊来信" % (watch+1)
 	for index in RECORDS[watch].size():
 		if not papers.has(str(watch) + ":" + str(index)):
 			return "%s · 寻找%s" % [SIGNS[RECORDS[watch][index]], NOTES[watch][index]]
 	return "返回加油站，在电台提交记录"
 
 func ready_to_report() -> bool:
-	if events.has("city"):
+	if endless or events.has("city"):
 		return true
 	for index in RECORDS[watch].size():
 		if not papers.has(str(watch) + ":" + str(index)):
@@ -212,6 +224,8 @@ func take_supply(id: String) -> String:
 	return "找到 "+item+"　"+Scavenge.describe(item)
 
 func read_record(id: String, place: String, shift: int) -> String:
+	if shift < 0 or shift >= RECORDS.size() or (endless and shift != watch):
+		return ""
 	var index: int = RECORDS[shift].find(place)
 	if index<0:
 		return ""
@@ -264,7 +278,7 @@ func allocate_meals() -> void:
 	events["meals/%d"%watch]=events.no_meal.duplicate()
 
 func can_call_early() -> bool:
-	if events.has("city"):
+	if endless or events.has("city"):
 		return false
 	return home_owned and ready_to_report() and patrol_count()>=2 and not can_report() and int(stock[3])>0
 
@@ -343,7 +357,7 @@ func select_leader(index: int) -> bool:
 
 func lose_leader() -> void:
 	crew[leader]["alive"] = false
-	crew[leader]["memory"] = "在%s的值守中失联" % CHAPTERS[watch]
+	crew[leader]["memory"] = "在第 %d 天失联" % (watch+1) if endless else "在%s的值守中失联" % CHAPTERS[watch]
 	crew[leader]["hp"] = 0
 	bleed = 0.0
 	bag = [0, 0, 0, 0, 0]
@@ -366,8 +380,9 @@ func report() -> bool:
 		return false
 	deposit()
 	allocate_meals()
-	crew[leader]["memory"] = "带回了" + str(NOTES[watch][-1])
-	if watch == CHAPTERS.size() - 1:
+	if not endless:
+		crew[leader]["memory"] = "带回了" + str(NOTES[watch][-1])
+	if is_final_watch():
 		ending = "守住频段"
 	else:
 		watch += 1
@@ -383,6 +398,10 @@ func report() -> bool:
 
 func save() -> Error:
 	record_leader()
+	if endless and not events.has("city"):
+		return ERR_INVALID_DATA
+	if not endless and watch not in range(CHAPTERS.size()):
+		return ERR_INVALID_DATA
 	var file := ConfigFile.new()
 	file.set_value("存档", "version", SAVE_VERSION)
 	for key in keys():
@@ -391,8 +410,16 @@ func save() -> Error:
 	var error := file.save(temp)
 	if error != OK:
 		return error
+	var check := ConfigFile.new()
+	if check.load(temp) != OK or not _candidate_valid(check):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(temp))
+		return ERR_FILE_CORRUPT
 	var backup := save_path + ".bak"
+	var rotate := false
 	if FileAccess.file_exists(save_path):
+		var main := ConfigFile.new()
+		rotate = main.load(save_path) == OK and _candidate_valid(main)
+	if rotate:
 		error = DirAccess.rename_absolute(save_path, backup)
 		if error != OK:
 			return error
@@ -402,25 +429,53 @@ func save() -> Error:
 	return error
 
 func restore() -> bool:
+	slot_notice = ""
+	var found_any := false
 	for path in [save_path, save_path + ".bak"]:
 		var file := ConfigFile.new()
-		if file.load(path) != OK or file.get_value("存档", "version", -1) != SAVE_VERSION:
+		if not FileAccess.file_exists(path):
 			continue
-		var valid := true
-		for key in keys():
-			if not file.has_section_key("街区", key) or typeof(file.get_value("街区", key)) != typeof(get(key)):
-				valid = false
-				break
-		if not valid:
-			continue
-		var saved_crew: Array = file.get_value("街区", "crew")
-		if saved_crew.size() != 5 or int(file.get_value("街区", "watch")) not in range(3) or int(file.get_value("街区", "leader")) not in range(5):
+		found_any = true
+		if file.load(path) != OK or not _candidate_valid(file):
 			continue
 		for key in keys():
 			set(key, file.get_value("街区", key))
 		prepare_district()
+		if path == save_path + ".bak":
+			slot_notice = "主档有误，已从备份恢复到上一个检查点。"
 		return true
+	if found_any:
+		slot_notice = "存档读取失败，可重新开始。" if endless else ""
 	return false
+
+func _candidate_valid(file: ConfigFile) -> bool:
+	if file.get_value("存档", "version", -1) != SAVE_VERSION:
+		return false
+	for key in keys():
+		if not file.has_section_key("街区", key) or typeof(file.get_value("街区", key)) != typeof(get(key)):
+			return false
+	var saved_crew: Array = file.get_value("街区", "crew")
+	var saved_watch: int = int(file.get_value("街区", "watch"))
+	if saved_crew.size() != 5 or int(file.get_value("街区", "leader")) not in range(5):
+		return false
+	if not endless:
+		return saved_watch in range(CHAPTERS.size())
+	if saved_watch < 0 or saved_watch > 10000:
+		return false
+	var ev: Dictionary = file.get_value("街区", "events")
+	if not ev.get("city") is Dictionary:
+		return false
+	var city: Dictionary = ev.city
+	if int(city.get("shift", -1)) != saved_watch:
+		return false
+	if not city.get("plans") is Array or city.plans.size() != 3:
+		return false
+	if saved_watch >= 3:
+		if not city.get("today") is Dictionary or int(city.today.get("day", -1)) != saved_watch:
+			return false
+		if not city.get("convoy") is Dictionary:
+			return false
+	return true
 
 func keys() -> Array:
 	return ["seed_value", "watch", "clock", "played", "leader", "crew", "bag", "stock",

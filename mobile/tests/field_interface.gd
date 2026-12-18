@@ -2,7 +2,7 @@ extends SceneTree
 
 var game
 var failures := 0
-var save_path := "user://ember_interface_%d.cfg"%Time.get_ticks_usec()
+var save_path := "user://ember_interface_%d_%d.cfg" % [OS.get_process_id(), Time.get_ticks_usec()]
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -36,6 +36,9 @@ func tap(widget: Control) -> void:
 	if not is_instance_valid(widget):
 		verify(false,"找不到可点击的控件")
 		return
+	if game.ui.overlay.visible and game.ui.scroll.is_ancestor_of(widget):
+		game.ui.scroll.ensure_control_visible(widget)
+		await settle()
 	var at := widget.get_global_rect().get_center()
 	press(at,0,true)
 	press(at,0,false)
@@ -57,8 +60,11 @@ func run() -> void:
 	game.state.save_path = save_path
 	root.add_child(game)
 	game.ui.touch_mode = true
+	game.ui.screen_dpi = 264 # 1152×648 画布下约 80 逻辑像素，覆盖原型标题和长菜单。
+	game.open_menu("title")
 	await settle()
 	await tap(option("help"))
+	verify(game.page=="help","滚动到旧标题下方的操作与生存")
 	await back()
 	verify(game.page=="title","系统返回键从操作页返回标题")
 	await tap(option("modes"))
@@ -135,6 +141,7 @@ func run() -> void:
 	await tap(game.ui.inventory_button)
 	await tap(option("pack"))
 	var item := option("item/0")
+	verify(item.size.y >= 80,"背包格保留卡片布局并扩大触摸高度")
 	var start := item.get_global_rect().get_center()
 	press(start,0,true)
 	drag(start,start-Vector2(0,190),0)

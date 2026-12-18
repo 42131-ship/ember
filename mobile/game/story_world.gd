@@ -4,13 +4,30 @@ const District = preload("res://game/district.gd")
 const Art = preload("res://game/street_art.gd")
 const Pose = preload("res://game/actor_pose.gd")
 const Story = preload("res://game/story_script.gd")
+const Evidence = preload("res://game/street_evidence.gd")
 const START := Vector3(11.9, .08, 35.6)
 const BAY_DOOR := Vector3(-4.03, .08, 39.20)
 const BAY_INSIDE := Vector3(-4.03, .08, 37.97)
 const INNER_DOOR := Vector3(.50, .08, 34.83)
-const CHAIR_OUTSIDE := Vector3(-4.02, .144, 40.50)
-const CHAIR_STOP := Vector3(.65, .08, 32.77)
+# oil_station 的地坪一直铺到 z=35，机修间和外门同高；营业室瓷砖从 z=34.91 开始。
+const APRON_Y := .13
+const TILE_Y := .06
+const RAMP_TOP := District.BASE.z - 8.0
+const RAMP_LENGTH := 1.0
+const RAMP_WIDTH := 2.10
+# 导入网格后轮最低点 (z=.1162,y=-.014)，前轮 (-.396,-.0027)。
+const BACK_Z := .1162
+const FRONT_Z := -.396
+const WHEELBASE := BACK_Z - FRONT_Z
+const REST_SLOPE := (.014-.0027) / WHEELBASE
+const WHEEL_LIFT := .014 - BACK_Z * REST_SLOPE
+# 脚托向前伸 .71 m，门外留出 .80 m 供人从车前绕向把手。
+const CHAIR_OUTSIDE := Vector3(-4.02, APRON_Y + WHEEL_LIFT, 40.79)
+const CHAIR_STOP := Vector3(.65, TILE_Y + WHEEL_LIFT, 32.77)
+const GRIP := .82 # 后轮和把手分别伸到 .45 m 和 .52 m，给角色胶囊留出空间。
 const CLINIC := Vector3(16.46, .08, -3.68)
+const SOLE_Y := .004 # nurse_skin 的 soft/idle 鞋底相对根节点约 3–5 mm。
+const NURSE_CLINIC := Vector3(CLINIC.x-.65, .10-SOLE_Y, CLINIC.z-1.54)
 const SEATS := [
 	Vector3(14.89,.07,33.0), Vector3(15.52,.08,23.47),
 	Vector3(12.40,.06,17.71), Vector3(16.1,3.61,17.95),
@@ -25,12 +42,15 @@ const SEATS := [
 	District.Refuge.SEAT, BAY_INSIDE, CHAIR_OUTSIDE, CHAIR_STOP, District.Refuge.SEAT
 ]
 var district := District.new()
+var evidence := Evidence.new()
 var fang: Pose
 var guard: Pose
 var driver: Pose
 var pupil: Pose
 var nurse: Pose
 var chair: Node3D
+var chair_body := StaticBody3D.new()
+var chair_probe := PhysicsShapeQueryParameters3D.new()
 var bike: Node3D
 var delivery: Node3D
 var counter_bags: Node3D
@@ -51,6 +71,8 @@ func _ready() -> void:
 	prepare_street()
 	prepare_buildings()
 	prepare_props()
+	add_child(evidence)
+	evidence.build(self)
 	district.setup_navigation()
 	district.update_visibility(START, true)
 
@@ -107,10 +129,17 @@ func prepare_street() -> void:
 	bike.hide()
 
 func prepare_buildings() -> void:
+	# 窄斜板接上内门的 9 cm 缝和 7 cm 落差。原角色胶囊的行走面是 0 / .06，
+	# 不在过道加台阶碰撞；轮椅、护士贴下面这块可见的板。
+	var rise := APRON_Y-TILE_Y
+	var top := Vector3(INNER_DOOR.x,(APRON_Y+TILE_Y)*.5,RAMP_TOP-RAMP_LENGTH*.5)
+	var ramp := plain_box(top,Vector3(RAMP_WIDTH,.026,Vector2(rise,RAMP_LENGTH).length()),"#706d60")
+	ramp.name = "ThresholdRamp"
+	ramp.rotation.x = -atan2(rise,RAMP_LENGTH)
+	ramp.position -= ramp.basis.y*.013
 	# 二〇二的敲门声来自同一块实际门板。楼层沿用既有的楼梯和二层碰撞。
 	var flat_door := model("room_latch",Vector3(16.67,3.56,16.64),PI)
 	district.collider(flat_door.position+Vector3(-.53,1.19,0),Vector3(1.15,2.38,.12),false)
-	nameplate("202",Vector3(16.18,5.39,16.73),0)
 	model("story_doormat",Vector3(16.14,3.549,17.04))
 	model("story_stool",Vector3(16.86,3.548,17.21))
 	cabin_gate = model("room_latch",BAY_DOOR+Vector3(-.54,0,0))
@@ -121,11 +150,15 @@ func prepare_buildings() -> void:
 		plain_box(Vector3(x,1.22,BAY_DOOR.z),extent,"#545b54")
 		district.collider(Vector3(x,1.22,BAY_DOOR.z),extent)
 	district.refuge.light(Vector3(-3.29,2.42,36.42),"#a2bdbe",.72,3.61)
-	var notice_board := plain_box(CLINIC+Vector3(-.72,1.79,-.921),Vector3(.55,.44,.018),"#baaa7d")
-	nameplate("去小学东门\n不能走的留下门牌",notice_board.position+Vector3(0,.04,.019),0,.00156)
-	var door_panel := plain_box(CLINIC+Vector3(-.72,.83,-.97),Vector3(1.02,1.59,.095),"#3d5756")
-	district.collider(door_panel.position+Vector3.UP*.51,Vector3(1.14,2.61,.10))
-	plain_box(door_panel.position+Vector3(0,1.01,0),Vector3(1.02,.51,.08),"#77938c")
+	# 门扇保留整块玻璃碰撞，中段不再用实心板盖住门内的苏晚。
+	var notice_board := plain_box(CLINIC+Vector3(-.72,1.941,-.914),Vector3(.72,.44,.018),"#c5b491")
+	notice_board.material_override.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var notice := nameplate("去小学东门\n不能走的留下门牌",notice_board.position+Vector3(0,.01,.016),0,.00169)
+	notice.modulate = Color("#242520")
+	notice.outline_size = 0
+	plain_box(CLINIC+Vector3(-.72,.39,-.97),Vector3(1.02,.75,.095),"#3d5756")
+	district.collider(CLINIC+Vector3(-.72,1.34,-.97),Vector3(1.14,2.61,.10))
+	plain_box(CLINIC+Vector3(-.72,1.941,-.97),Vector3(1.02,.61,.10),"#77938c")
 	for post in [Vector3(23.98,.08,17.55),Vector3(25.31,.08,17.55)]:
 		plain_box(post+Vector3.UP*1.08,Vector3(.15,2.17,.20),"#464d47")
 	for i in 8:
@@ -138,9 +171,12 @@ func prepare_props() -> void:
 	guard = person("guard",Vector3(16.45,.08,21.78),-.68)
 	driver = person("mechanic",bus+Vector3(1.98,-.033,-.73),-1.34)
 	pupil = person("rider",bus+Vector3(2.11,.053,-1.19),-.21)
-	nurse = person("nurse",CLINIC+Vector3(-.65,0,-1.54),PI)
-	plain_box(Vector3(15.58,.20,33.12),Vector3(.62,.40,.56),"#3b2f25")
-	counter_bags = model("story_takeaway",Vector3(15.60,.40,33.12),1.11)
+	nurse = person("nurse",NURSE_CLINIC,PI)
+	nurse.fade_near_camera(true)
+	# 矮台靠门侧放，留出 z=33 的门心格，第二章能沿街进店。
+	var counter := plain_box(Vector3(15.58,.20,33.81),Vector3(.62,.40,.56),"#3b2f25")
+	district.collider(counter.position,counter.get_aabb().size)
+	counter_bags = model("story_takeaway",counter.position+Vector3(.02,.20,0),1.11)
 	# 老城早点门口的手推早餐车、小凳与清晨热气（第一印象的暖点）。
 	model("story_breakfast",Vector3(15.28,.08,31.50),PI*.5)
 	plain_box(Vector3(15.28,.055,31.52),Vector3(.84,.11,1.56),"#3a2f26")
@@ -163,6 +199,18 @@ func prepare_props() -> void:
 	route_note = model("room_papers",CLINIC+Vector3(.17,.016,-.59))
 	chair = model("story_wheelchair",CHAIR_OUTSIDE,0)
 	chair.add_child(Art.instance("story_patient"))
+	# 只挡行人；相机、车身的场景探针和寻路网格都不把轮椅当墙。
+	chair.add_child(chair_body)
+	chair_body.collision_mask = 0
+	district.add_collider(chair_body,Vector3(.77,.70,.68))
+	chair_body.get_child(-1).position = Vector3(0,.38,.10)
+	district.add_collider(chair_body,Vector3(.56,.52,.48))
+	chair_body.get_child(-1).position = Vector3(0,.35,-.46)
+	# 前脚托到后把手的包络，只探测场景实体，不参与相机碰撞或全图格网。
+	var hull := BoxShape3D.new()
+	hull.size = Vector3(.78,1.43,1.24)
+	chair_probe.shape = hull
+	chair_probe.collision_mask = 1
 	tires = Node3D.new()
 	tires.position = INNER_DOOR + Vector3(.83,-.0245,.62)
 	add_child(tires)
@@ -185,6 +233,7 @@ func prepare_props() -> void:
 	district.refuge.slide()
 
 func apply_step(step: int, chair_at: Vector3, chair_yaw: float) -> void:
+	evidence.apply_step(step)
 	fang.visible = step <= 8
 	if step == 7:
 		fang.position = Vector3(18.73,.08,33.84)
@@ -213,11 +262,18 @@ func apply_step(step: int, chair_at: Vector3, chair_yaw: float) -> void:
 	if step == 22:
 		chair.position = CHAIR_OUTSIDE
 	chair.visible = step >= 23
+	chair_body.collision_layer = 4 if chair.visible else 0
 	nurse.visible = step in [17,19] or step >= 23
 	if step < 23:
-		nurse.position = CLINIC+Vector3(-.65,0,-1.54)
+		nurse.position = NURSE_CLINIC
+		nurse.rotation = Vector3(0,PI,0)
 	else:
 		set_chair(chair_at, chair_yaw)
+		# 交接时苏晚给把手让位，梁野推车。停稳后她回到郑叔身边。
+		if step < 26:
+			set_nurse(chair_at + Vector3(-.96,0,.53),-1.07)
+		else:
+			set_nurse(chair_at + Vector3.FORWARD*GRIP,PI)
 	gate(step in [10,13,14,15,16,17,18,19,21,24,25])
 	district.refuge.amount = 1.0 if step >= 22 else 0.0
 	district.refuge.slide()
@@ -227,11 +283,38 @@ func gate(value: bool) -> void:
 	cabin_gate.position.x = BAY_DOOR.x-.54+ (1.15 if opened else 0)
 	cabin_blocker.set_deferred("collision_layer",0 if opened else 1)
 
+func station_floor(at: Vector3) -> float:
+	if at.z >= RAMP_TOP: return APRON_Y
+	if absf(at.x-INNER_DOOR.x) > RAMP_WIDTH*.5: return TILE_Y
+	return lerpf(APRON_Y,TILE_Y,minf(1.0,(RAMP_TOP-at.z)/RAMP_LENGTH))
+
+func chair_fits(at: Vector3, yaw: float) -> bool:
+	var facing := Basis(Vector3.UP,yaw)
+	chair_probe.transform = Transform3D(facing,at + Vector3.UP*.79 - facing.z*.09)
+	return get_world_3d().direct_space_state.intersect_shape(chair_probe,1).is_empty()
+
 func set_chair(at: Vector3, yaw: float) -> void:
+	# 两轴各取左右轮，按轮距求侧倾，按轴距求俯仰。倒退和转身沿用同一接触面。
+	var facing := Basis(Vector3.UP,yaw)
+	var rear := at + facing.z*BACK_Z
+	var front := at + facing.z*FRONT_Z
+	var rl := station_floor(rear-facing.x*.347)
+	var rr := station_floor(rear+facing.x*.347)
+	var fl := station_floor(front-facing.x*.26)
+	var fr := station_floor(front+facing.x*.26)
+	var slope := (rl+rr-fl-fr)*.5/WHEELBASE
+	var cross_slope := (rr-rl+fr-fl)/(2.0*(.347+.26))
+	at.y = (rl+rr)*.5 - slope*BACK_Z + WHEEL_LIFT
 	chair.position = at
-	chair.rotation.y = yaw
-	nurse.position = at + Vector3(0,0,.68).rotated(Vector3.UP,yaw)
-	nurse.rotation.y = yaw
+	chair.rotation = Vector3(-atan(slope+REST_SLOPE),yaw,atan(cross_slope))
+
+func set_nurse(feet: Vector3, yaw: float) -> void:
+	# 过板时分别计算鞋底和车轮的支撑面。
+	var high := station_floor(feet+Vector3.BACK*.32)
+	var low := station_floor(feet+Vector3.FORWARD*.32)
+	feet.y = (high+low+2.0*station_floor(feet))*.25-SOLE_Y
+	nurse.position = feet
+	nurse.basis = Basis(Vector3.RIGHT,-atan2(high-low,.64))*Basis(Vector3.UP,yaw)
 
 func steam_puff(at: Vector3) -> GPUParticles3D:
 	# 蒸笼上方的热气，不投影、不参与碰撞。
@@ -345,14 +428,18 @@ func menu_board(at: Vector3, yaw: float) -> void:
 	board.position = at + Vector3(0,.50,0)
 	board.rotation.y = yaw
 	add_child(board)
+	# 实体随牌面转，格点寻路只记它投影到街面的范围。
+	district.collider(board.position,face.size,false).rotation.y = yaw
+	var bounds := board.transform*board.get_aabb()
+	district.solids.append(Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)).grow(.49))
 	for side in [-1,1]:
 		var leg := MeshInstance3D.new()
 		var foot := BoxMesh.new()
 		foot.size = Vector3(.06,.18,.06)
 		leg.mesh = foot
 		leg.material_override = rim
-		leg.position = at + Vector3(0,.09,side*.22).rotated(Vector3.UP,yaw)
-		add_child(leg)
+		leg.position = Vector3(side*.22,-.41,0)
+		board.add_child(leg)
 	var label := Label3D.new()
 	label.text = "老城早点\n豆浆 · 油条\n包子 · 生煎\n八宝粥"
 	label.font_size = 44
@@ -360,6 +447,5 @@ func menu_board(at: Vector3, yaw: float) -> void:
 	label.modulate = Color("#eadfc7")
 	label.outline_size = 0
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.position = at + Vector3(-.036,.53,0)
-	label.rotation.y = yaw
-	add_child(label)
+	label.position = Vector3(0,.03,.036)
+	board.add_child(label)
